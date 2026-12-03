@@ -42,7 +42,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.19.0';
+const VERSION = '1.19.1';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -3099,12 +3099,16 @@ function cardReceipt(g, W, H, I, t, A) {
     const dash = (y) => { g.save(); g.strokeStyle = t.sub; g.lineWidth = 2.5; g.setLineDash([10, 9]); g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke(); g.restore(); };
     const row = (k, v, y, bold) => { g.fillStyle = bold ? t.fg : t.sub; g.font = `${bold ? 800 : 500} ${bold ? 32 : 26}px ${ui}`; g.fillText(k, x0, y); g.fillStyle = t.fg; g.font = `${bold ? 800 : 600} ${bold ? 32 : 26}px ${ui}`; const s = fitText(g, v, w - g.measureText(k).width - 60); g.fillText(s, x0 + w - g.measureText(s).width, y); };
     const d = cardDate(I);
-    const rows = [['책', I.title], ['챕터', I.show.chapter && I.chapter], ['쪽', I.show.page && I.page ? `p. ${I.page}` : ''], ['화자', I.show.who && I.who]].filter(r => r[1]);
-    const headH = 186, rowsH = rows.length ? rows.length * 46 + 44 : 0, sumH = 150;
+    let rows = [['책', I.title], ['챕터', I.show.chapter && I.chapter], ['쪽', I.show.page && I.page ? `p. ${I.page}` : ''], ['화자', I.show.who && I.who]].filter(r => r[1]);
+    const headH = 186, sumH = 150;
     let barH = 170;
-    const fixed = 70 + headH + rowsH + 70 + sumH + 60;
-    if (ph - fixed - barH < 220) barH = 0;          // short cards drop the barcode first
-    const avail = ph - fixed - barH;
+    const fixedOf = () => 70 + headH + (rows.length ? rows.length * 46 + 44 : 0) + 70 + sumH + 60;
+    if (ph - fixedOf() - barH < 220) barH = 0;          // short cards drop the barcode first
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const fit = () => fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: w, avail: ph - fixedOf() - barH - 40, max: 46, min: 22, lh: 1.62, subScale: 0.76, gap: 34 });
+    let m = fit();
+    // a long line needs the room more than the receipt's little extras do
+    if (m.laid[0]?.fs < 30 || FIT.cut) { barH = 0; rows = rows.filter(r => r[0] === '화자'); m = fit(); }
     let y = py + 96;
     g.fillStyle = t.fg; g.font = `800 40px ${ui}`; center('책 먹는 여우 서점', y);
     g.fillStyle = t.sub; g.font = `600 20px ${mono}`;
@@ -3117,8 +3121,6 @@ function cardReceipt(g, W, H, I, t, A) {
     if (rows.length) { y += 22; rows.forEach(([k, v]) => { y += 46; row(k, String(v), y); }); y += 22; dash(y); }
     y += 56;
     g.fillStyle = t.fg; g.font = `800 26px ${ui}`; g.fillText('명대사 × 1', x0, y);
-    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
-    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: w, avail: avail - 40, max: 46, min: 22, lh: 1.62, subScale: 0.76, gap: 34 });
     y = drawLaid(g, m, { x: x0, y: y + 24, w, color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.sub; g.fillRect(x0, dy - 1, 40, 2); } });
     y += 36; dash(y);
     y += 64; row('합계', '마음 한 조각', y, true);
@@ -3622,12 +3624,23 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     warn.hidden = true;
     view.appendChild(warn);
     const ratioCss = () => { canvas.style.setProperty('aspect-ratio', `${canvas.width} / ${canvas.height}`); view.classList.toggle('tall', canvas.height > 2000); };
+    // what the big preview's layout did (the little design previews draw after it and overwrite FIT)
+    let lastFit = { ...FIT };
     const showFit = () => {
-        if (!FIT.cut) { warn.hidden = true; return; }
+        lastFit = { ...FIT };
+        // "길이 자동" at the tallest card and the letters still had to shrink: as good as cut — offer the split
+        const tooLong = s.cardRatio === 'auto' && (FIT.cut || (FIT.fs && FIT.fs < Math.min(AUTO_FS, FIT.max)));
+        lastFit.split = tooLong;
+        if (!FIT.cut && s.cardRatio !== 'auto' && FIT.fs && FIT.fs < 26) {
+            warn.hidden = false;
+            warn.innerHTML = `<i class="fa-solid fa-text-height"></i><span>글자가 작아졌어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
+            return;
+        }
+        if (!FIT.cut && !tooLong) { warn.hidden = true; return; }
         warn.hidden = false;
         warn.innerHTML = s.cardRatio === 'auto'
-            ? `<i class="fa-solid fa-scissors"></i><span>한 장에 담기엔 너무 길어서 끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-split><i class="fa-solid fa-layer-group"></i> 여러 장으로 나눠 저장</button>`
-            : `<i class="fa-solid fa-scissors"></i><span>글이 길어서 끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
+            ? `<i class="fa-solid fa-scissors"></i><span>${FIT.cut ? '한 장엔 너무 길어서 끝이 잘렸어요.' : '한 장엔 너무 길어서 글자가 작아졌어요.'}</span><button type="button" class="stbs-chip" data-split><i class="fa-solid fa-layer-group"></i> 여러 장으로 나눠 저장</button>`
+            : `<i class="fa-solid fa-scissors"></i><span>끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
     };
     const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; };
     // little live previews of every design, with this very text
@@ -3704,7 +3717,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         }
     });
     body.querySelector('#stbs-card-save').addEventListener('click', () => {
-        if (FIT.cut && s.cardRatio === 'auto') { saveSplit(); return; }
+        if (lastFit.cut && s.cardRatio === 'auto') { saveSplit(); return; }
         canvas.toBlob(b => b && download(`명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`, b), 'image/png');
     });
     // Too long for one picture: cut at paragraph (then sentence) ends into cards that each fit, and save them in order.
