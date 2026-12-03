@@ -24,6 +24,9 @@ const DEFAULTS = Object.freeze({
     cardMasks: '',        // (before v1.18) one list for every character — now only offered as a suggestion
     cardMasksBy: {},      // words hidden under tape, per character / group (comma separated)
     cardMaskTape: 0,      // tape colour (MASK_TAPES)
+    cardStyle: null,      // v1.19 card look: font, size, line gap, align, highlight, background pattern
+    cardCustom: null,     // v1.19 "내 색": { bg, fg, accent } — fg '' = picked from the background
+    cardTab: 'design',    // v1.19 last open tab of the card editor
     searchHidden: 'all',
     dailyLine: true,      // today's line at the top of the panel
     dailyHidden: {},      // chat id → day it was dismissed
@@ -39,7 +42,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -66,26 +69,49 @@ const CARD_COMMU = {
     dark: { name: '어둡게', commu: true, bg: ['#15171b', '#2a2e35'], fg: '#eceef1', sub: '#8d949e', accent: '#ff8a5c', card: '#1f2228', line: '#30343c', box: '#272b32', best: '#3a2a23', up: '#ff8a5c', soft: '#4a3128' },
 };
 const CARD_LAYOUTS = {
-    underline: { name: '밑줄', tints: [
+    underline: { name: '밑줄', mark: 'marker', tints: [
         { name: '하양', bg: '#fbfaf7', fg: '#26231f', sub: '#8a8378', line: '#e7e2d8', cover: '#e9e4da' },
         { name: '모래', bg: '#efe8db', fg: '#2b2620', sub: '#82776a', line: '#ddd3c2', cover: '#dcd2c0' },
+        { name: '세이지', bg: '#e6ebe1', fg: '#1f2a1f', sub: '#6c7a68', line: '#cfd8c8', cover: '#cdd6c5' },
         { name: '밤', bg: '#1d1c21', fg: '#f1efeb', sub: '#a29fa8', line: '#34333a', cover: '#2e2d33', dark: true },
     ] },
     page: { name: '책 한 쪽', tints: [
         { name: '미색', bg: '#f5efe2', fg: '#2d2820', sub: '#958a76', line: '#e0d6c2' },
         { name: '하양', bg: '#fbfbf8', fg: '#262624', sub: '#96968f', line: '#e6e6e0' },
+        { name: '세피아', bg: '#e8d9bd', fg: '#3a2c1a', sub: '#8a7350', line: '#d2bf9a' },
         { name: '밤', bg: '#211f1c', fg: '#ebe4d6', sub: '#958d80', line: '#38342e', dark: true },
     ] },
     minimal: { name: '미니멀', tints: [
         { name: '종이', bg: '#f7f5f0', fg: '#1f1e1c', sub: '#8c887f', mark: '#b9b2a4', line: '#d9d4c9' },
         { name: '그레이지', bg: '#e6e2da', fg: '#262522', sub: '#77736b', mark: '#a59f92', line: '#c9c3b7' },
+        { name: '로즈', bg: '#f3e4e1', fg: '#3a2326', sub: '#94706f', mark: '#c98d8a', line: '#e3cbc7' },
         { name: '남색', bg: '#1c2436', fg: '#eef1f7', sub: '#99a3ba', mark: '#d7b46a', line: '#34405a', dark: true },
         { name: '먹', bg: '#141414', fg: '#f2f2f0', sub: '#8f8f8b', mark: '#c9a86a', line: '#2e2e2c', dark: true },
+    ] },
+    magazine: { name: '잡지', tints: [
+        { name: '크림', bg: '#f3eee4', fg: '#161412', sub: '#7d766b', mark: '#c8452c', line: '#d9d1c2' },
+        { name: '블루', bg: '#e9eef5', fg: '#121a2e', sub: '#69748a', mark: '#2747b8', line: '#cdd6e4' },
+        { name: '올리브', bg: '#e6e4d3', fg: '#22251a', sub: '#717458', mark: '#6b7a2e', line: '#cfccb4' },
+        { name: '블랙', bg: '#121212', fg: '#f5f2ea', sub: '#9a968c', mark: '#e9b949', line: '#2c2c2a', dark: true },
+    ] },
+    cover: { name: '문고본', tints: [
+        { name: '오렌지', bg: '#e8743b', paper: '#f6f0e3', fg: '#221c16', sub: '#8a7f6e', mark: '#e8743b', band: '#fff8ee' },
+        { name: '초록', bg: '#3c7a4d', paper: '#f4f1e6', fg: '#1d241d', sub: '#7d8574', mark: '#3c7a4d', band: '#f4fff6' },
+        { name: '파랑', bg: '#2d5d9f', paper: '#f3f1ea', fg: '#1a1f2a', sub: '#7a8091', mark: '#2d5d9f', band: '#f2f7ff' },
+        { name: '보라', bg: '#6b4e9b', paper: '#f5f1f6', fg: '#231d2b', sub: '#857a90', mark: '#6b4e9b', band: '#faf5ff' },
+        { name: '빨강', bg: '#b8332d', paper: '#f6f0e6', fg: '#241a17', sub: '#8d7d72', mark: '#b8332d', band: '#fff4f0' },
     ] },
     letter: { name: '편지지', tints: [
         { name: '크림', bg: '#efe6d4', paper: '#fdf9f0', fg: '#2c2a33', sub: '#8a8173', rule: '#cfdcea', margin: '#ef9a9a', stamp: '#e8743b' },
         { name: '하늘', bg: '#d7e3ee', paper: '#f7fbff', fg: '#1f2a3a', sub: '#6f7f93', rule: '#c4d6ea', margin: '#9db8e0', stamp: '#4f7cc7' },
         { name: '분홍', bg: '#f3dbe0', paper: '#fff8f9', fg: '#3a2430', sub: '#9a7584', rule: '#f0cdd6', margin: '#e48aa3', stamp: '#d4587b' },
+        { name: '연두', bg: '#dfe8d2', paper: '#fbfdf6', fg: '#26301f', sub: '#7b8a6c', rule: '#d3e3c4', margin: '#a9c98b', stamp: '#5f8f3e' },
+    ] },
+    diary: { name: '다이어리', mark: 'under', tints: [
+        { name: '모눈', bg: '#e9e3d6', paper: '#fbfaf5', grid: '#dde6ee', fg: '#2a2a2e', sub: '#8a8780', ring: '#9aa3ad', tape: 3 },
+        { name: '크라프트', bg: '#b99566', paper: '#ecdcbc', grid: '#dcc59c', fg: '#33281a', sub: '#86704f', ring: '#6f5a3c', tape: 0 },
+        { name: '라벤더', bg: '#d9d3ea', paper: '#fbfaff', grid: '#e4e0f3', fg: '#2a2638', sub: '#8681a0', ring: '#a39dbb', tape: 1 },
+        { name: '밤', bg: '#16181d', paper: '#23262d', grid: '#30343c', fg: '#eceae4', sub: '#9a9aa2', ring: '#5c616b', tape: 2, dark: true },
     ] },
     polaroid: { name: '폴라로이드', tints: [
         { name: '코르크', bg: '#c9a57a', bg2: '#b88f62', frame: '#fbfaf6', fg: '#2a241d', sub: '#8a7f70', ink: '#2a241d', tape: 1 },
@@ -95,7 +121,34 @@ const CARD_LAYOUTS = {
     memo: { name: '메모지', tints: [
         { name: '노랑', bg: '#e7e2d9', note: '#ffe97f', fold: '#f2d65a', fg: '#2f2a14', sub: '#7d7140', tape: 0 },
         { name: '분홍', bg: '#dfe6ea', note: '#ffc6d3', fold: '#f3a9ba', fg: '#3a1f27', sub: '#8d5a67', tape: 2 },
+        { name: '하늘', bg: '#efe7da', note: '#cfe4ff', fold: '#aecdf3', fg: '#17283d', sub: '#53698a', tape: 1 },
         { name: '민트', bg: '#2d3238', note: '#bdebd6', fold: '#9bd8bd', fg: '#16362a', sub: '#4d7b69', tape: 3, darkBg: true },
+    ] },
+    ticket: { name: '영화표', tints: [
+        { name: '레드', bg: '#b8332d', paper: '#f6efe1', fg: '#2a201a', sub: '#8b7d6c', mark: '#b8332d' },
+        { name: '네이비', bg: '#1d2742', paper: '#f3f0e6', fg: '#1b2033', sub: '#7c7f8c', mark: '#b8913a' },
+        { name: '민트', bg: '#2f6f62', paper: '#eef5ef', fg: '#17312a', sub: '#6d8a80', mark: '#2f6f62' },
+        { name: '핑크', bg: '#e58fa6', paper: '#fff4f6', fg: '#3a1d27', sub: '#9b7381', mark: '#c2456a' },
+    ] },
+    receipt: { name: '영수증', tints: [
+        { name: '하양', bg: '#d9d4cb', paper: '#fbfaf6', fg: '#2b2b2b', sub: '#7c7a76', mark: '#2b2b2b' },
+        { name: '분홍', bg: '#f2c9cf', paper: '#fffafb', fg: '#3a2430', sub: '#97707f', mark: '#d4587b' },
+        { name: '하늘', bg: '#c7d9ea', paper: '#fbfdff', fg: '#1d2a3a', sub: '#6d7f93', mark: '#3f6fb5' },
+        { name: '밤', bg: '#23262d', paper: '#f4f1e8', fg: '#262626', sub: '#7a776f', mark: '#262626', darkBg: true },
+    ] },
+    glass: { name: '유리', tints: [
+        { name: '노을', g: ['#ff9a8b', '#ff6a88', '#ffd36e', '#f6c1ff'], fg: '#2a1a22', sub: '#6e4b58', panel: 'rgba(255,255,255,.34)', edge: 'rgba(255,255,255,.7)', mark: '#ff6a88' },
+        { name: '라벤더', g: ['#c3b1e1', '#f7c5d8', '#a8c0ff', '#fbe3e8'], fg: '#2a2340', sub: '#6d6488', panel: 'rgba(255,255,255,.36)', edge: 'rgba(255,255,255,.75)', mark: '#8a6cd6' },
+        { name: '복숭아', g: ['#ffd1b3', '#ffb199', '#ffe5d0', '#f9c5d1'], fg: '#3a2219', sub: '#8a6355', panel: 'rgba(255,255,255,.38)', edge: 'rgba(255,255,255,.75)', mark: '#f08a5d' },
+        { name: '바다', g: ['#43cea2', '#185a9d', '#7ad7f0', '#2b7bb9'], fg: '#ffffff', sub: '#dff3ff', panel: 'rgba(255,255,255,.16)', edge: 'rgba(255,255,255,.45)', mark: '#9ff3d9', dark: true },
+        { name: '새벽', g: ['#0f2027', '#2c5364', '#7f5a83', '#203a43'], fg: '#f3f1ff', sub: '#b9b5d6', panel: 'rgba(255,255,255,.10)', edge: 'rgba(255,255,255,.32)', mark: '#c9a7ff', dark: true },
+    ] },
+    lock: { name: '잠금화면', tints: [
+        { name: '노을', g: ['#2b3a67', '#b56576', '#e56b6f'], fg: '#ffffff', card: 'rgba(255,255,255,.80)', ink: '#1d1d22', sub: '#5d5d66', dark: true },
+        { name: '새벽', g: ['#141e30', '#243b55', '#3d5a80'], fg: '#ffffff', card: 'rgba(255,255,255,.80)', ink: '#1d1d22', sub: '#5d5d66', dark: true },
+        { name: '숲', g: ['#134e5e', '#3f8f6b', '#71b280'], fg: '#ffffff', card: 'rgba(255,255,255,.80)', ink: '#1d1d22', sub: '#5d5d66', dark: true },
+        { name: '벚꽃', g: ['#ee9ca7', '#f6c1cc', '#ffdde1'], fg: '#ffffff', card: 'rgba(255,255,255,.82)', ink: '#2a1c22', sub: '#7a5c66', dark: true },
+        { name: '어둠', g: ['#000000', '#1c1c1e', '#2c2c2e'], fg: '#ffffff', card: 'rgba(44,44,46,.86)', ink: '#f2f2f7', sub: '#a1a1a8', dark: true, darkCard: true },
     ] },
     subtitle: { name: '자막', tints: [
         { name: '검정', veil: '0,0,0', fg: '#ffffff', tr: '#f2d479', sub: '#d6d6d6' },
@@ -105,6 +158,7 @@ const CARD_LAYOUTS = {
     chat: { name: '말풍선', tints: [
         { name: '하늘', bg: '#bacee0', bar: '#a9c0d6', bubble: '#ffffff', me: '#fff27a', fg: '#1b1f24', sub: '#55636f', pill: 'rgba(31,35,40,.10)', tr: '#f4f7fa' },
         { name: '복숭아', bg: '#f6e1d6', bar: '#efd2c3', bubble: '#ffffff', me: '#ffd0b5', fg: '#2a1f1a', sub: '#80675a', pill: 'rgba(42,31,26,.09)', tr: '#fcf4ef' },
+        { name: '라벤더', bg: '#dcd6f0', bar: '#cec6ea', bubble: '#ffffff', me: '#c9b8ff', fg: '#211d30', sub: '#6b6488', pill: 'rgba(33,29,48,.09)', tr: '#f6f4fd' },
         { name: '밤', bg: '#16191e', bar: '#1f242b', bubble: '#2c3239', me: '#3d5a80', fg: '#eceef1', sub: '#8d949e', pill: 'rgba(255,255,255,.09)', tr: '#232930', dark: true },
     ] },
     poster: { name: '포스터', tints: [
@@ -114,6 +168,8 @@ const CARD_LAYOUTS = {
         { name: '먹', bg: '#161616', fg: '#f4f4f4', sub: '#9a9a9a', mark: '#e5533d', dark: true },
         { name: '장미', bg: '#f4cbd3', fg: '#4b1f2a', sub: '#8c4e61', mark: '#c94a68' },
         { name: '민트', bg: '#cfeee2', fg: '#16392f', sub: '#4a7d6f', mark: '#2b9a77' },
+        { name: '레몬', bg: '#f3e27a', fg: '#2c2608', sub: '#6e6324', mark: '#2c2608' },
+        { name: '라벤더', bg: '#d9cff5', fg: '#251d45', sub: '#615691', mark: '#5b45c2' },
     ] },
     commu: { name: '커뮤 반응', tints: [CARD_COMMU.light, CARD_COMMU.dark] },
 };
@@ -2091,6 +2147,9 @@ const FIT = { fs: 0, cut: false, max: 0 };
 
 function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 60, min = 22, lh = 1.6, subScale = 0.72, gap = 56, para = 0.55, prep = (s) => s }) {
     main = String(main || '').trim(); sub = String(sub || '').trim();
+    // the size / line gap picked under 꾸미기
+    if (LOOK.scale !== 1) { max = Math.round(max * LOOK.scale); min = Math.max(16, Math.round(min * Math.min(1, LOOK.scale))); }
+    lh *= LOOK.lh;
     // short lines may grow: a one-liner should fill the card, not float in it
     if (max > min) { const n = (main + sub).replace(/\s+/g, '').length; max = Math.round(max * (n <= 24 ? 1.38 : n <= 48 ? 1.24 : n <= 80 ? 1.1 : 1)); }
     const blocks = sub ? (transFirst ? [sub, main] : [main, sub]) : [main];
@@ -2128,6 +2187,7 @@ function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 6
 
 /** Draw fitted blocks from y. onLine(b, x, top, width, baseline) runs before each line (markers…). */
 function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justify = false, justifyMax = 0.9, onLine, divider, only }) {
+    if (LOOK.align !== 'auto') { align = LOOK.align; if (align === 'center') justify = false; }
     m.laid.forEach((b, k) => {
         if (only !== undefined && only !== k) return;
         g.font = font(b.fs, b.small);
@@ -2143,8 +2203,10 @@ function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justif
             const words = l.split(' ');
             const plain = justify ? words.reduce((a, s) => a + g.measureText(s).width, 0) : 0;
             const sp = justify && words.length > 1 ? (w - plain) / (words.length - 1) : 0;
+            const spread = justify && !last && words.length > 1 && sp < b.fs * justifyMax;
+            if (!b.small && LOOK.mark !== 'none') { paintMark(g, LOOK.mark, spread ? x : lx, spread ? w : lw, base, b.fs); g.font = font(b.fs, b.small); g.fillStyle = color; }
             // justify like a book, but never with holes wider than about one letter
-            if (justify && !last && words.length > 1 && sp < b.fs * justifyMax) {
+            if (spread) {
                 let cx = x;
                 for (const s of words) { g.fillText(s, cx, base); cx += g.measureText(s).width + sp; }
             } else g.fillText(l, lx, base);
@@ -2210,6 +2272,7 @@ function cardFooterRow(g, I, t, { x, y, w, whoFont, whoColor }) {
 
 function cardUnderline(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     const M = 96, ui = I.ui, maxW = W - M * 2;
     const hasCover = I.show.avatar && A.thumb;
     const hasHead = hasCover || I.title || (I.show.chapter && I.chapter);
@@ -2236,25 +2299,9 @@ function cardUnderline(g, W, H, I, t, A) {
     const top = headBottom + 70, bottom = footTop - 70;
     const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
     const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 66, min: 26, lh: 1.78, subScale: 0.68, gap: 60 });
-    const r = seeded(I.seed);
     const y0 = top + Math.max(0, bottom - top - m.total) * 0.46;
     drawLaid(g, m, {
         x: M, y: y0, w: maxW, color: t.fg, subColor: t.sub, font,
-        onLine: (b, lx, ly, lw, base) => {
-            if (b.small) return;
-            // a marker stroke: a little uneven, under the lower part of the letters
-            g.save();
-            g.globalAlpha = t.dark ? 0.42 : 0.62;
-            g.fillStyle = I.hl;
-            const j1 = (r() - 0.5) * 6, j2 = (r() - 0.5) * 6;
-            g.beginPath();
-            g.moveTo(lx - 8, base - b.fs * 0.48 + j1);
-            g.quadraticCurveTo(lx + lw / 2, base - b.fs * 0.52 + (j1 + j2) / 2, lx + lw + 10, base - b.fs * 0.5 + j2);
-            g.lineTo(lx + lw + 6, base + b.fs * 0.2 + j2);
-            g.quadraticCurveTo(lx + lw / 2, base + b.fs * 0.26, lx - 6, base + b.fs * 0.22 + j1);
-            g.closePath(); g.fill();
-            g.restore();
-        },
         divider: (dy) => { g.fillStyle = t.sub; g.globalAlpha = 0.5; g.fillRect(M, dy - 1, 48, 3); g.globalAlpha = 1; },
     });
     cardFooterRow(g, I, t, { x: M, y: fy, w: maxW });
@@ -2262,6 +2309,7 @@ function cardUnderline(g, W, H, I, t, A) {
 
 function cardPage(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     // the bound edge of a book page and a little wear on the outer edge
     const sp = g.createLinearGradient(0, 0, 110, 0);
     sp.addColorStop(0, t.dark ? 'rgba(0,0,0,.5)' : 'rgba(60,40,10,.16)');
@@ -2293,6 +2341,7 @@ function cardPage(g, W, H, I, t, A) {
 
 function cardMinimal(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     const F = 46;
     g.strokeStyle = t.line; g.lineWidth = 2;
     g.strokeRect(F, F, W - F * 2, H - F * 2);
@@ -2363,6 +2412,7 @@ function cardLetter(g, W, H, I, t, A) {
     g.shadowColor = 'rgba(0,0,0,.16)'; g.shadowBlur = 30; g.shadowOffsetY = 10;
     g.fillStyle = t.paper; g.fillRect(P.x, P.y, P.w, P.h);
     g.restore();
+    bgTex(g, P.x, P.y, P.w, P.h, lumHex(t.paper) < 0.2);
     const ui = I.ui, mx = P.x + 120, tx = mx + 34, maxW = P.x + P.w - 74 - tx;
     g.fillStyle = t.margin; g.fillRect(mx, P.y, 2.5, P.h);
     g.textBaseline = 'alphabetic';
@@ -2394,6 +2444,7 @@ function cardPolaroid(g, W, H, I, t, A) {
     const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, t.bg); bg.addColorStop(1, t.bg2);
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     const r = seeded(I.seed);
     if (!t.dark) { g.fillStyle = 'rgba(80,50,20,.08)'; for (let k = 0; k < 900; k++) g.fillRect(r() * W, r() * H, 2 + r() * 3, 2 + r() * 2); }
     const pad = 34, strip = 120;
@@ -2470,6 +2521,7 @@ function cardMemo(g, W, H, I, t, A) {
     const fold = 70;
     g.beginPath(); g.moveTo(0, 0); g.lineTo(NW, 0); g.lineTo(NW, NH - fold); g.lineTo(NW - fold, NH); g.lineTo(0, NH); g.closePath();
     g.fillStyle = t.note; g.fill();
+    g.save(); g.clip(); bgTex(g, 0, 0, NW, NH, lumHex(t.note) < 0.2); g.restore();
     const sh = g.createLinearGradient(0, 0, 0, NH);
     sh.addColorStop(0, 'rgba(0,0,0,.05)'); sh.addColorStop(0.12, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(255,255,255,.12)');
     g.fillStyle = sh; g.fill();
@@ -2530,6 +2582,7 @@ function cardSubtitle(g, W, H, I, t, A) {
 /** Like a messenger screen: top bar, the speaker's messages, the input bar at the bottom. */
 function cardChat(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     const ui = I.ui;
     g.textBaseline = 'alphabetic';
     // top bar
@@ -2594,6 +2647,7 @@ function cardChat(g, W, H, I, t, A) {
 
 function cardPoster(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
     const M = 100, ui = I.ui, maxW = W - M * 2;
     quoteMark(g, M, M, 120, t.mark);
     if (I.title) { g.fillStyle = t.sub; g.font = `600 24px ${ui}`; const s = fitText(g, I.title, maxW - 260); g.fillText(s, W - M - g.measureText(s).width, M + 40); }
@@ -2611,7 +2665,590 @@ function cardPoster(g, W, H, I, t, A) {
     if (I.show.fox) foxStamp(g, W - M - 44, H - M - 30, 46, t.mark);
 }
 
-const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, letter: cardLetter, polaroid: cardPolaroid, memo: cardMemo, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster };
+// ---- v1.19 · the look of a card: font, size, line gap, alignment, highlight style, background pattern, own colours
+
+const CARD_STYLE_DEFAULT = Object.freeze({ font: 'theme', size: 100, gap: 'normal', align: 'auto', mark: 'auto', tex: 'none' });
+/** Fonts already on the device (no web fonts are downloaded): the first one found is used. */
+const CARD_FONTS = {
+    sans: { name: '고딕', generic: 'sans-serif', list: ['Pretendard', 'Pretendard Variable', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', 'NanumGothic', 'Nanum Gothic'] },
+    serif: { name: '명조', generic: 'serif', list: ['Noto Serif KR', 'Noto Serif CJK KR', 'AppleMyungjo', 'Nanum Myeongjo', 'NanumMyeongjo', 'RIDIBatang', 'KoPubWorldBatang', 'Batang'] },
+    round: { name: '둥근', list: ['NanumSquareRound', 'NanumSquareRoundOTF', 'Gowun Dodum', 'Jua', 'BM JUA_OTF', 'Cafe24 Ssurround', 'Cafe24Ssurround'] },
+    hand: { name: '손글씨', list: ['Nanum Pen Script', 'NanumPen', 'Gaegu', 'Nanum Brush Script', 'NanumBrush', 'Hi Melody', 'Gamja Flower', 'Cute Font'] },
+};
+const CARD_GAPS = { tight: ['좁게', 0.86], normal: ['보통', 1], wide: ['넓게', 1.18] };
+const CARD_ALIGNS = { auto: '디자인대로', left: '왼쪽', center: '가운데' };
+const CARD_MARKS = { auto: '디자인대로', none: '없음', marker: '형광펜', under: '밑줄', wave: '물결', box: '색 띠' };
+const CARD_TEXES = { none: '없음', paper: '종이결', grid: '모눈', lines: '줄노트', dots: '도트', glow: '빛 번짐' };
+
+/** Options of the card being drawn right now (set by drawCardAt; read by fitQuote, drawLaid and bgTex). */
+const LOOK = { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, rnd: Math.random };
+function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, rnd: seeded(5) }); }
+
+function cardStyleOf(s) {
+    const st = { ...CARD_STYLE_DEFAULT, ...(s.cardStyle && typeof s.cardStyle === 'object' ? s.cardStyle : {}) };
+    st.size = Math.max(70, Math.min(140, Math.round(Number(st.size) || 100)));
+    if (!CARD_GAPS[st.gap]) st.gap = 'normal';
+    if (!CARD_ALIGNS[st.align]) st.align = 'auto';
+    if (!CARD_MARKS[st.mark]) st.mark = 'auto';
+    if (!CARD_TEXES[st.tex]) st.tex = 'none';
+    if (typeof st.font !== 'string' || !(st.font === 'theme' || CARD_FONTS[st.font] || st.font.startsWith('page:'))) st.font = 'theme';
+    s.cardStyle = st;
+    return st;
+}
+function cardCustomOf(s) {
+    const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? v : d);
+    const c = s.cardCustom && typeof s.cardCustom === 'object' ? s.cardCustom : {};
+    s.cardCustom = { bg: hex(c.bg, '#f4efe6'), fg: hex(c.fg, ''), accent: hex(c.accent, '#e8743b') };
+    return s.cardCustom;
+}
+
+let fontProbe = null;
+const fontSeen = new Map();
+/** Is this font family on the device? (its text is drawn wider or narrower than the fallback) */
+function fontInstalled(fam) {
+    if (fontSeen.has(fam)) return fontSeen.get(fam);
+    fontProbe ||= document.createElement('canvas').getContext('2d');
+    const txt = '여우가 책을 먹어요 Aa1!';
+    let ok = false;
+    for (const base of ['monospace', 'serif', 'sans-serif']) {
+        fontProbe.font = `40px ${base}`;
+        const w0 = fontProbe.measureText(txt).width;
+        fontProbe.font = `40px "${fam}", ${base}`;
+        if (Math.abs(fontProbe.measureText(txt).width - w0) > 0.5) { ok = true; break; }
+    }
+    fontSeen.set(fam, ok);
+    return ok;
+}
+/** Fonts the page itself loads (theme / theme extensions) — canvas can use them too. Icon fonts are left out. */
+function pageFontFamilies() {
+    const out = new Set();
+    try {
+        for (const f of document.fonts) {
+            const fam = String(f.family || '').replace(/^["']|["']$/g, '').trim();
+            if (fam && !/awesome|fontello|icon|glyph|symbol|emoji|material|codicon|^fa[-\s]/i.test(fam)) out.add(fam);
+        }
+    } catch { /* no FontFaceSet */ }
+    return [...out].slice(0, 16);
+}
+/** The choices for the font row: the ones that exist on this device, then the page's own fonts. */
+function cardFontChoices() {
+    const list = [['theme', '테마 글꼴']];
+    for (const [k, f] of Object.entries(CARD_FONTS)) if (f.generic || f.list.some(fontInstalled)) list.push([k, f.name]);
+    for (const fam of pageFontFamilies()) list.push([`page:${fam}`, fam]);
+    return list;
+}
+function cardFontFamily(key) {
+    if (!key || key === 'theme') return '';
+    if (key.startsWith('page:')) return `"${key.slice(5).replace(/["\\]/g, '')}"`;
+    const f = CARD_FONTS[key];
+    if (!f) return '';
+    const have = f.list.filter(fontInstalled).map(x => `"${x}"`);
+    return [...have, f.generic].filter(Boolean).join(', ');
+}
+/** A page font that was never used yet is not loaded: ask for it, then draw again. */
+function ensureCardFont(key, then) {
+    if (!key?.startsWith?.('page:') || !document.fonts?.load) return;
+    const fam = key.slice(5).replace(/["\\]/g, '');
+    document.fonts.load(`40px "${fam}"`, '여우 Aa').then(() => then?.()).catch(() => { });
+}
+
+// ---- colours
+function hexRgb(h) {
+    h = String(h || '').replace('#', '');
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    const n = parseInt(h, 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const rgbHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+function mixHex(a, b, k) { const A = hexRgb(a), B = hexRgb(b); return rgbHex(A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k); }
+function lumHex(h) {
+    const [r, g, b] = hexRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const shadeHex = (h, k) => (k < 0 ? mixHex(h, '#000000', -k) : mixHex(h, '#ffffff', k));
+const rgba = (h, a) => { const [r, g, b] = hexRgb(h); return `rgba(${r},${g},${b},${a})`; };
+
+/** "내 색": one background, one text colour (or picked from the background) and one point colour, fitted to a design. */
+function customTint(key, base, c) {
+    const bg = c.bg, dark = lumHex(bg) < 0.2;
+    const fg = c.fg || (dark ? '#f4f1ea' : '#22201c');
+    const acc = c.accent;
+    const sub = mixHex(fg, bg, 0.45), line = mixHex(fg, bg, 0.84);
+    const deeper = shadeHex(bg, dark ? 0.1 : -0.1);
+    const t = { ...base, name: '내 색', custom: true, dark, darkBg: dark, bg, fg, sub, line, mark: acc, cover: line, hl: acc };
+    switch (key) {
+        case 'letter': Object.assign(t, { paper: bg, bg: deeper, rule: mixHex(acc, bg, 0.7), margin: acc, stamp: acc }); break;
+        case 'cover': Object.assign(t, { bg: acc, paper: bg, band: lumHex(acc) > 0.45 ? '#1d1a16' : '#fffaf2' }); break;
+        case 'diary': Object.assign(t, { paper: bg, bg: deeper, grid: mixHex(fg, bg, 0.88), ring: mixHex(fg, bg, 0.5) }); break;
+        case 'polaroid': Object.assign(t, { bg2: deeper, ink: '#2a2722' }); break;
+        case 'memo': Object.assign(t, { note: bg, fold: shadeHex(bg, -0.12), bg: base.bg, darkBg: base.darkBg, dark: false }); break;
+        case 'ticket': Object.assign(t, { bg: acc, paper: bg, dark: false }); break;
+        case 'receipt': Object.assign(t, { paper: bg, bg: deeper, darkBg: dark, mark: acc }); break;
+        case 'glass': Object.assign(t, { g: [bg, acc, shadeHex(bg, dark ? 0.18 : -0.12), mixHex(bg, acc, 0.5)], panel: dark ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.36)', edge: dark ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.72)' }); break;
+        case 'lock': Object.assign(t, { g: [shadeHex(bg, -0.45), bg, acc], fg: '#ffffff', card: 'rgba(255,255,255,.82)', ink: '#1d1d22', sub: '#5d5d66', dark: true, darkCard: false }); break;
+        case 'subtitle': Object.assign(t, { veil: hexRgb(bg).join(','), fg: c.fg || '#ffffff', tr: acc, sub: '#d6d6d6' }); break;
+        case 'chat': Object.assign(t, { bar: shadeHex(bg, dark ? 0.06 : -0.05), bubble: dark ? mixHex(bg, '#ffffff', 0.12) : '#ffffff', me: acc, pill: dark ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.08)', tr: dark ? mixHex(bg, '#ffffff', 0.06) : mixHex(bg, '#ffffff', 0.7), fg: c.fg || (dark ? '#f4f1ea' : '#1b1f24') }); break;
+        case 'poster': if (lumHex(acc) > 0.6 === lumHex(bg) > 0.6) t.mark = dark ? '#ffffff' : fg; break;
+    }
+    return t;
+}
+/** The colour set to draw with: a design's own, or "내 색" (index -1). */
+function tintOf(layoutKey, idx, custom) {
+    const L = CARD_LAYOUTS[layoutKey] || CARD_LAYOUTS.underline;
+    if (idx === -1 && custom && layoutKey !== 'commu') return customTint(layoutKey, L.tints[0], custom);
+    return L.tints[idx] || L.tints[0];
+}
+
+// ---- highlight under each line of the quote
+function paintMark(g, kind, x, w, base, fs) {
+    const c = LOOK.hl, r = LOOK.rnd;
+    g.save();
+    if (kind === 'marker') {
+        // a marker stroke: a little uneven, under the lower part of the letters
+        g.globalAlpha = LOOK.dark ? 0.42 : 0.62;
+        g.fillStyle = c;
+        const j1 = (r() - 0.5) * fs * 0.1, j2 = (r() - 0.5) * fs * 0.1;
+        g.beginPath();
+        g.moveTo(x - 8, base - fs * 0.48 + j1);
+        g.quadraticCurveTo(x + w / 2, base - fs * 0.52 + (j1 + j2) / 2, x + w + 10, base - fs * 0.5 + j2);
+        g.lineTo(x + w + 6, base + fs * 0.2 + j2);
+        g.quadraticCurveTo(x + w / 2, base + fs * 0.26, x - 6, base + fs * 0.22 + j1);
+        g.closePath(); g.fill();
+    } else if (kind === 'under' || kind === 'wave') {
+        // pale highlight colours vanish as a thin line on paper: darken them a little there
+        const ink = !LOOK.dark && lumHex(c) > 0.55 ? mixHex(c, LOOK.fg, 0.28) : c;
+        g.strokeStyle = ink; g.fillStyle = ink;
+        g.globalAlpha = 0.9;
+        const yb = base + fs * 0.2, th = Math.max(3, fs * 0.075);
+        if (kind === 'under') { roundPath(g, x - 2, yb, w + 4, th, th / 2); g.fill(); }
+        else {
+            g.lineWidth = th; g.lineCap = 'round';
+            const amp = fs * 0.07, per = fs * 0.55;
+            g.beginPath();
+            for (let d = 0; d <= w; d += 3) { const yy = yb + Math.sin((d / per) * Math.PI * 2) * amp; if (d) g.lineTo(x + d, yy); else g.moveTo(x, yy); }
+            g.stroke();
+        }
+    } else if (kind === 'box') {
+        g.globalAlpha = LOOK.dark ? 0.34 : 0.5;
+        g.fillStyle = c;
+        roundPath(g, x - fs * 0.2, base - fs * 0.92, w + fs * 0.4, fs * 1.24, fs * 0.2); g.fill();
+    }
+    g.restore();
+}
+
+// ---- background patterns, laid under the writing
+function bgTex(g, x, y, w, h, dark = LOOK.dark) {
+    const k = LOOK.tex;
+    if (!k || k === 'none') return;
+    const ink = dark ? '255,255,255' : '40,30,20';
+    const r = seeded(97);
+    g.save();
+    g.beginPath(); g.rect(x, y, w, h); g.clip();
+    if (k === 'paper') {
+        const n = Math.min(26000, (w * h) / 700);
+        for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${ink},${(0.025 + r() * 0.045).toFixed(3)})`; g.fillRect(x + r() * w, y + r() * h, 1 + r() * 2.4, 1 + r() * 2.4); }
+        g.strokeStyle = `rgba(${ink},${dark ? 0.05 : 0.045})`; g.lineWidth = 1.2;
+        for (let i = 0; i < (w * h) / 16000; i++) {
+            const sx = x + r() * w, sy = y + r() * h;
+            g.beginPath(); g.moveTo(sx, sy); g.quadraticCurveTo(sx + (r() - 0.5) * 40, sy + (r() - 0.5) * 40, sx + (r() - 0.5) * 80, sy + (r() - 0.5) * 80); g.stroke();
+        }
+    } else if (k === 'grid' || k === 'lines') {
+        const step = k === 'grid' ? 54 : 68;
+        g.strokeStyle = `rgba(${ink},${dark ? 0.09 : 0.08})`; g.lineWidth = k === 'grid' ? 1.5 : 2;
+        g.beginPath();
+        for (let yy = y + step; yy < y + h; yy += step) { g.moveTo(x, yy); g.lineTo(x + w, yy); }
+        if (k === 'grid') for (let xx = x + ((w % step) / 2 || step); xx < x + w; xx += step) { g.moveTo(xx, y); g.lineTo(xx, y + h); }
+        g.stroke();
+    } else if (k === 'dots') {
+        g.fillStyle = `rgba(${ink},${dark ? 0.16 : 0.13})`;
+        for (let yy = y + 22; yy < y + h; yy += 42) for (let xx = x + ((w % 42) / 2 || 21); xx < x + w; xx += 42) { g.beginPath(); g.arc(xx, yy, 2.6, 0, Math.PI * 2); g.fill(); }
+    } else if (k === 'glow') {
+        const R = Math.max(w, h);
+        const lg = g.createRadialGradient(x + w * 0.18, y + h * 0.08, 10, x + w * 0.18, y + h * 0.08, R * 0.75);
+        lg.addColorStop(0, `rgba(255,255,255,${dark ? 0.13 : 0.5})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = lg; g.fillRect(x, y, w, h);
+        const vg = g.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * 0.35, x + w / 2, y + h / 2, R * 0.78);
+        vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${dark ? 0.38 : 0.12})`);
+        g.fillStyle = vg; g.fillRect(x, y, w, h);
+    }
+    g.restore();
+}
+
+/** A barcode of seeded bars (receipts, tickets). */
+function barcode(g, x, y, w, h, color, seed) {
+    const r = seeded(seed);
+    g.save(); g.fillStyle = color;
+    let cx = x;
+    while (cx < x + w) { const bw = 2 + Math.floor(r() * 4) * 2; if (r() > 0.32 && cx + bw <= x + w) g.fillRect(cx, y, bw, h); cx += bw + 2 + Math.floor(r() * 3) * 2; }
+    g.restore();
+}
+const WEEK = '일월화수목금토';
+function cardDate(I) { const d = new Date(I.date || Date.now()); return isNaN(d) ? new Date() : d; }
+
+// ---- v1.19 designs
+
+function cardMagazine(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H);
+    const M = 92, ui = I.ui, maxW = W - M * 2;
+    g.textBaseline = 'alphabetic';
+    // masthead: a heavy rule, a thin rule, the name of the "magazine"
+    g.fillStyle = t.fg; g.fillRect(M, M, maxW, 9); g.fillRect(M, M + 17, maxW, 2);
+    g.font = `800 26px ${ui}`;
+    if ('letterSpacing' in g) g.letterSpacing = '6px';
+    g.fillText('BOOK · FOX', M, M + 66);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    const right = [I.title, I.show.chapter && I.chapter].filter(Boolean).join('  ·  ');
+    if (right) { g.fillStyle = t.sub; g.font = `500 24px ${ui}`; const s = fitText(g, right, maxW - 270); g.fillText(s, W - M - g.measureText(s).width, M + 64); }
+    const kickY = M + 168;
+    g.fillStyle = t.mark; g.fillRect(M, kickY - 22, 18, 18);
+    g.font = `800 28px ${ui}`; g.fillText(I.show.page && I.page ? `명대사  No.${I.page}` : '명대사', M + 32, kickY - 3);
+    const av = I.show.avatar && A.thumb;
+    if (av) {
+        const d = 112, cx = W - M - d / 2, cy = kickY - 6;
+        g.save(); g.beginPath(); g.arc(cx, cy, d / 2, 0, Math.PI * 2); g.clip(); coverImage(g, A.thumb, cx - d / 2, cy - d / 2, d, d); g.restore();
+        g.strokeStyle = t.mark; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, d / 2 + 6, 0, Math.PI * 2); g.stroke();
+    } else quoteMark(g, W - M - 132, kickY - 70, 104, t.line);
+    const footH = 150;
+    const top = kickY + 84, bottom = H - M - footH;
+    const tx = M + 46, tw = maxW - 46;
+    const font = (fs, small) => `${small ? 400 : 700} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: tw, avail: bottom - top, max: 74, min: 26, lh: 1.52, subScale: 0.6, gap: 50 });
+    const y0 = top + Math.max(0, bottom - top - m.total) * 0.38;
+    g.fillStyle = t.mark; g.fillRect(M, y0 + 8, 9, Math.max(40, (m.laid[0]?.h || m.total) - 16));
+    drawLaid(g, m, { x: tx, y: y0, w: tw, color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.line; g.fillRect(tx, dy - 1, tw * 0.3, 2); } });
+    const fy = H - M;
+    g.fillStyle = t.fg; g.fillRect(M, fy - 98, maxW, 2);
+    let rx = W - M;
+    if (I.show.fox) { foxStamp(g, rx - 28, fy - 40, 28, t.mark); rx -= 76; }
+    if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `500 24px ${ui}`; const p = `p. ${I.page}`; const pw = g.measureText(p).width; g.fillText(p, rx - pw, fy - 30); rx -= pw + 30; }
+    if (I.show.who && I.who) { g.fillStyle = t.fg; g.font = `800 34px ${ui}`; g.fillText(fitText(g, `— ${I.who}`, rx - M - 10), M, fy - 28); }
+}
+
+function cardCover(g, W, H, I, t, A) {
+    const bandT = Math.round(Math.max(250, Math.min(340, H * 0.24))), bandB = Math.round(Math.max(170, Math.min(230, H * 0.16)));
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = t.paper; g.fillRect(0, bandT, W, H - bandT - bandB);
+    bgTex(g, 0, bandT, W, H - bandT - bandB, false);
+    g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(0, bandT, W, 3); g.fillRect(0, H - bandB - 3, W, 3);
+    const ui = I.ui;
+    g.textBaseline = 'alphabetic';
+    // top band: the series line and the "book" title
+    g.fillStyle = t.band; g.globalAlpha = 0.78; g.font = `600 22px ${ui}`;
+    if ('letterSpacing' in g) g.letterSpacing = '8px';
+    const pub = '책 먹는 여우 문고';
+    g.fillText(pub, (W - g.measureText(pub).width) / 2 + 4, bandT * 0.3);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.globalAlpha = 1;
+    const head = I.title || '오늘의 문장';
+    g.font = `800 58px ${I.read}`;
+    const hs = fitText(g, head, W - 200);
+    g.fillText(hs, (W - g.measureText(hs).width) / 2, bandT * 0.64);
+    if (I.show.chapter && I.chapter) { g.globalAlpha = 0.82; g.font = `500 26px ${ui}`; const c = fitText(g, I.chapter, W - 240); g.fillText(c, (W - g.measureText(c).width) / 2, bandT * 0.64 + 52); g.globalAlpha = 1; }
+    // middle: the line
+    const M = 130, maxW = W - M * 2;
+    const whoH = I.show.who && I.who ? 70 : 0;
+    const top = bandT + 96, bottom = H - bandB - 90;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top - whoH, max: 60, min: 24, lh: 1.74, subScale: 0.7, gap: 50 });
+    let y = top + Math.max(0, bottom - top - whoH - m.total) * 0.45;
+    g.fillStyle = t.mark; g.fillRect((W - 60) / 2, y - 40, 60, 4);
+    y = drawLaid(g, m, { x: M, y, w: maxW, align: 'center', color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.sub; g.font = `26px ${I.read}`; const s = '·  ·  ·'; g.fillText(s, (W - g.measureText(s).width) / 2, dy + 10); } });
+    if (whoH) { g.fillStyle = t.sub; g.font = `600 30px ${ui}`; const s = fitText(g, `— ${I.who}`, maxW); g.fillText(s, (W - g.measureText(s).width) / 2, y + 58); }
+    // bottom band: the fox in an oval, like a publisher's mark
+    const by = H - bandB / 2;
+    if (I.show.fox) { g.fillStyle = t.band; g.beginPath(); g.ellipse(W / 2, by, 86, 58, 0, 0, Math.PI * 2); g.fill(); foxStamp(g, W / 2, by, 40); }
+    g.fillStyle = t.band; g.font = `600 24px ${ui}`;
+    if (I.show.page && I.page) g.fillText(`p. ${I.page}`, 90, by + 9);
+    if (I.show.avatar && A.thumb) { const d = 84; g.save(); g.beginPath(); g.arc(W - 90 - d / 2, by, d / 2, 0, Math.PI * 2); g.clip(); coverImage(g, A.thumb, W - 90 - d, by - d / 2, d, d); g.restore(); g.strokeStyle = t.band; g.lineWidth = 4; g.beginPath(); g.arc(W - 90 - d / 2, by, d / 2 + 2, 0, Math.PI * 2); g.stroke(); }
+}
+
+function cardDiary(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, t.dark || lumHex(t.bg) < 0.3);
+    const P = { x: 72, y: 96, w: W - 144, h: H - 160 };
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.2)'; g.shadowBlur = 30; g.shadowOffsetY = 12;
+    g.fillStyle = t.paper; roundPath(g, P.x, P.y, P.w, P.h, 20); g.fill();
+    g.restore();
+    // squared paper
+    g.save(); roundPath(g, P.x, P.y, P.w, P.h, 20); g.clip();
+    g.strokeStyle = t.grid; g.lineWidth = 2; g.beginPath();
+    for (let x = P.x + 44; x < P.x + P.w; x += 44) { g.moveTo(x, P.y); g.lineTo(x, P.y + P.h); }
+    for (let y = P.y + 44; y < P.y + P.h; y += 44) { g.moveTo(P.x, y); g.lineTo(P.x + P.w, y); }
+    g.stroke();
+    g.restore();
+    // spiral rings along the top
+    for (let x = P.x + 62; x < P.x + P.w - 40; x += 74) {
+        g.fillStyle = t.bg; g.beginPath(); g.arc(x, P.y + 30, 10, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = t.ring; g.lineWidth = 7; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x, P.y + 30); g.bezierCurveTo(x, P.y - 22, x + 22, P.y - 22, x + 20, P.y + 4); g.stroke();
+    }
+    const ui = I.ui, IN = 70, x0 = P.x + IN, maxW = P.w - IN * 2;
+    g.textBaseline = 'alphabetic';
+    const d = cardDate(I);
+    g.fillStyle = t.fg; g.font = `700 32px ${I.read}`;
+    g.fillText(`${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${WEEK[d.getDay()]}요일`, x0, P.y + 128);
+    // weather: a little sun peeking behind a cloud
+    const wx = P.x + P.w - IN - 60, wy = P.y + 112;
+    g.fillStyle = LOOK.hl; g.beginPath(); g.arc(wx + 10, wy - 8, 20, 0, Math.PI * 2); g.fill();
+    g.fillStyle = t.dark ? '#cfd3da' : '#ffffff'; g.strokeStyle = t.sub; g.lineWidth = 2.5;
+    g.beginPath(); g.arc(wx - 8, wy + 10, 16, Math.PI * 0.5, Math.PI * 1.5); g.arc(wx + 12, wy - 2, 20, Math.PI, Math.PI * 1.9); g.arc(wx + 34, wy + 10, 16, Math.PI * 1.5, Math.PI * 0.5); g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = t.sub; g.globalAlpha = 0.6; g.lineWidth = 2; g.setLineDash([10, 8]);
+    g.beginPath(); g.moveTo(x0, P.y + 158); g.lineTo(x0 + maxW, P.y + 158); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    let top = P.y + 220;
+    const head = [I.title, I.show.chapter && I.chapter].filter(Boolean).join('  ·  ');
+    if (head) { g.fillStyle = t.sub; g.font = `600 25px ${ui}`; g.fillText(fitText(g, head, maxW), x0, P.y + 204); top += 30; }
+    drawStrip(g, P.x + P.w - 70, P.y + 70, 200, 56, 0.55, MASK_TAPES[t.tape] || MASK_TAPES[0], I.seed + 13);
+    const whoH = I.show.who && I.who ? 70 : 0;
+    const bottom = P.y + P.h - 110 - whoH;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 54, min: 22, lh: 1.75, subScale: 0.74, gap: 44 });
+    let y = drawLaid(g, m, { x: x0, y: top + Math.max(0, bottom - top - m.total) * 0.3, w: maxW, color: t.fg, subColor: t.sub, font });
+    if (whoH) { g.fillStyle = t.fg; g.font = `600 30px ${I.read}`; const s = fitText(g, `— ${I.who}`, maxW); g.fillText(s, x0 + maxW - g.measureText(s).width, Math.min(P.y + P.h - 90, y + 56)); }
+    g.fillStyle = t.sub; g.font = `22px ${ui}`;
+    if (I.show.page && I.page) g.fillText(`p. ${I.page}`, x0, P.y + P.h - 44);
+    if (I.show.avatar && A.thumb) { const s = 76, ax = x0 + (I.show.page && I.page ? 110 : 0), ay = P.y + P.h - 44 - s + 14; g.save(); g.translate(ax + s / 2, ay + s / 2); g.rotate(-0.06); g.fillStyle = '#fff'; g.fillRect(-s / 2 - 6, -s / 2 - 6, s + 12, s + 12); roundPath(g, -s / 2, -s / 2, s, s, 4); g.clip(); coverImage(g, A.thumb, -s / 2, -s / 2, s, s); g.restore(); }
+    if (I.show.fox) foxStamp(g, P.x + P.w - IN + 8, P.y + P.h - 56, 26);
+}
+
+/** The ticket outline: rounded corners and a half-circle bite on both sides at the tear line. */
+function ticketPath(g, x, y, w, h, r, ny, nr) {
+    g.beginPath();
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arcTo(x + w, y, x + w, y + r, r);
+    g.lineTo(x + w, ny - nr); g.arc(x + w, ny, nr, -Math.PI / 2, Math.PI / 2, true);
+    g.lineTo(x + w, y + h - r); g.arcTo(x + w, y + h, x + w - r, y + h, r);
+    g.lineTo(x + r, y + h); g.arcTo(x, y + h, x, y + h - r, r);
+    g.lineTo(x, ny + nr); g.arc(x, ny, nr, Math.PI / 2, -Math.PI / 2, true);
+    g.lineTo(x, y + r); g.arcTo(x, y, x + r, y, r);
+    g.closePath();
+}
+
+function cardTicket(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    const gl = g.createRadialGradient(W * 0.3, H * 0.15, 20, W * 0.3, H * 0.15, Math.max(W, H));
+    gl.addColorStop(0, 'rgba(255,255,255,.16)'); gl.addColorStop(1, 'rgba(0,0,0,.18)');
+    g.fillStyle = gl; g.fillRect(0, 0, W, H);
+    const P = { x: 100, y: 110, w: W - 200, h: H - 220 };
+    const stubH = Math.round(Math.max(230, Math.min(290, H * 0.2))), ny = P.y + P.h - stubH;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 36; g.shadowOffsetY = 16;
+    g.fillStyle = t.paper; ticketPath(g, P.x, P.y, P.w, P.h, 26, ny, 34); g.fill();
+    g.restore();
+    g.save(); ticketPath(g, P.x, P.y, P.w, P.h, 26, ny, 34); g.clip(); bgTex(g, P.x, P.y, P.w, P.h, false); g.restore();
+    g.strokeStyle = t.sub; g.globalAlpha = 0.55; g.lineWidth = 3; g.setLineDash([14, 12]);
+    g.beginPath(); g.moveTo(P.x + 52, ny); g.lineTo(P.x + P.w - 52, ny); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    const ui = I.ui, IN = 68, x0 = P.x + IN, maxW = P.w - IN * 2;
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = t.mark; g.font = `800 24px ${ui}`;
+    if ('letterSpacing' in g) g.letterSpacing = '7px';
+    g.fillText('ADMIT ONE', x0, P.y + 78);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    const no = `No. ${String(Math.floor(seeded(I.seed)() * 900000) + 100000)}`;
+    g.fillStyle = t.sub; g.font = `500 22px ${ui}`; g.fillText(no, x0 + maxW - g.measureText(no).width, P.y + 78);
+    g.fillStyle = t.fg; g.font = `800 46px ${I.read}`;
+    g.fillText(fitText(g, I.title || '오늘의 상영작', maxW - (I.show.avatar && A.thumb ? 120 : 0)), x0, P.y + 150);
+    if (I.show.avatar && A.thumb) { const d = 76, ax = x0 + maxW - d, ay = P.y + 98; g.save(); roundPath(g, ax, ay, d, d, 14); g.clip(); coverImage(g, A.thumb, ax, ay, d, d); g.restore(); }
+    g.fillStyle = t.mark; g.fillRect(x0, P.y + 186, maxW, 4); g.fillRect(x0, P.y + 196, maxW, 1.5);
+    const whoH = I.show.who && I.who ? 66 : 0;
+    const top = P.y + 250, bottom = ny - 60;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top - whoH, max: 56, min: 22, lh: 1.66, subScale: 0.72, gap: 44 });
+    const y = drawLaid(g, m, { x: x0, y: top + Math.max(0, bottom - top - whoH - m.total) * 0.42, w: maxW, color: t.fg, subColor: t.sub, font });
+    if (whoH) { g.fillStyle = t.sub; g.font = `600 30px ${ui}`; const s = fitText(g, `— ${I.who}`, maxW); g.fillText(s, x0 + maxW - g.measureText(s).width, y + 52); }
+    // the stub: three little fields and a barcode
+    const d = cardDate(I);
+    const cols = [['CHAPTER', I.show.chapter && I.chapter ? I.chapter : '—'], ['PAGE', I.show.page && I.page ? `p. ${I.page}` : '—'], ['DATE', `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`]];
+    const cw = maxW / 3;
+    cols.forEach(([k, v], i) => {
+        const cx = x0 + cw * i;
+        g.fillStyle = t.sub; g.font = `700 19px ${ui}`;
+        if ('letterSpacing' in g) g.letterSpacing = '4px';
+        g.fillText(k, cx, ny + 60);
+        if ('letterSpacing' in g) g.letterSpacing = '0px';
+        g.fillStyle = t.fg; g.font = `700 30px ${ui}`; g.fillText(fitText(g, v, cw - 20), cx, ny + 102);
+    });
+    const bh = Math.min(64, stubH - 150);
+    barcode(g, x0, ny + stubH - bh - 40, maxW - (I.show.fox ? 90 : 0), bh, t.fg, I.seed + 21);
+    if (I.show.fox) foxStamp(g, x0 + maxW - 34, ny + stubH - 40 - bh / 2, 32, t.mark);
+}
+
+function cardReceipt(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const PW = 780, px = (W - PW) / 2, py = 80, ph = H - 160;
+    const tooth = 26, depth = 13;
+    const path = () => {
+        g.beginPath(); g.moveTo(px, py + depth);
+        for (let x = px; x < px + PW; x += tooth) { g.lineTo(x + tooth / 2, py); g.lineTo(Math.min(px + PW, x + tooth), py + depth); }
+        g.lineTo(px + PW, py + ph - depth);
+        for (let x = px + PW; x > px; x -= tooth) { g.lineTo(x - tooth / 2, py + ph); g.lineTo(Math.max(px, x - tooth), py + ph - depth); }
+        g.closePath();
+    };
+    g.save(); g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 26; g.shadowOffsetY = 10; g.fillStyle = t.paper; path(); g.fill(); g.restore();
+    g.save(); path(); g.clip(); bgTex(g, px, py, PW, ph, false);
+    // thermal paper fades a little toward the edges
+    const fd = g.createLinearGradient(px, 0, px + PW, 0);
+    fd.addColorStop(0, 'rgba(0,0,0,.035)'); fd.addColorStop(0.1, 'rgba(0,0,0,0)'); fd.addColorStop(0.9, 'rgba(0,0,0,0)'); fd.addColorStop(1, 'rgba(0,0,0,.035)');
+    g.fillStyle = fd; g.fillRect(px, py, PW, ph);
+    g.restore();
+    const ui = I.ui, mono = `ui-monospace, "SF Mono", Menlo, Consolas, ${ui}`;
+    const x0 = px + 62, w = PW - 124;
+    g.textBaseline = 'alphabetic';
+    const center = (s, y) => g.fillText(s, x0 + (w - g.measureText(s).width) / 2, y);
+    const dash = (y) => { g.save(); g.strokeStyle = t.sub; g.lineWidth = 2.5; g.setLineDash([10, 9]); g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke(); g.restore(); };
+    const row = (k, v, y, bold) => { g.fillStyle = bold ? t.fg : t.sub; g.font = `${bold ? 800 : 500} ${bold ? 32 : 26}px ${ui}`; g.fillText(k, x0, y); g.fillStyle = t.fg; g.font = `${bold ? 800 : 600} ${bold ? 32 : 26}px ${ui}`; const s = fitText(g, v, w - g.measureText(k).width - 60); g.fillText(s, x0 + w - g.measureText(s).width, y); };
+    const d = cardDate(I);
+    const rows = [['책', I.title], ['챕터', I.show.chapter && I.chapter], ['쪽', I.show.page && I.page ? `p. ${I.page}` : ''], ['화자', I.show.who && I.who]].filter(r => r[1]);
+    const headH = 186, rowsH = rows.length ? rows.length * 46 + 44 : 0, sumH = 150;
+    let barH = 170;
+    const fixed = 70 + headH + rowsH + 70 + sumH + 60;
+    if (ph - fixed - barH < 220) barH = 0;          // short cards drop the barcode first
+    const avail = ph - fixed - barH;
+    let y = py + 96;
+    g.fillStyle = t.fg; g.font = `800 40px ${ui}`; center('책 먹는 여우 서점', y);
+    g.fillStyle = t.sub; g.font = `600 20px ${mono}`;
+    if ('letterSpacing' in g) g.letterSpacing = '5px';
+    center('BOOK-EATING FOX', y + 40);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.font = `500 22px ${mono}`;
+    center(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${I.time || ''}  #${String(I.seed % 100000).padStart(5, '0')}`, y + 80);
+    y += 120; dash(y);
+    if (rows.length) { y += 22; rows.forEach(([k, v]) => { y += 46; row(k, String(v), y); }); y += 22; dash(y); }
+    y += 56;
+    g.fillStyle = t.fg; g.font = `800 26px ${ui}`; g.fillText('명대사 × 1', x0, y);
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: w, avail: avail - 40, max: 46, min: 22, lh: 1.62, subScale: 0.76, gap: 34 });
+    y = drawLaid(g, m, { x: x0, y: y + 24, w, color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.sub; g.fillRect(x0, dy - 1, 40, 2); } });
+    y += 36; dash(y);
+    y += 64; row('합계', '마음 한 조각', y, true);
+    y += 44; row('받은 여운', '∞', y);
+    if (barH) {
+        y += 42; dash(y);
+        barcode(g, x0 + 40, y + 34, w - 80, 76, t.fg, I.seed + 7);
+        g.fillStyle = t.sub; g.font = `500 20px ${mono}`;
+        if ('letterSpacing' in g) g.letterSpacing = '6px';
+        center(String(I.seed).padStart(10, '0').slice(-10), y + 140);
+        if ('letterSpacing' in g) g.letterSpacing = '0px';
+    }
+    g.fillStyle = t.sub; g.font = `600 24px ${ui}`;
+    const bye = '또 읽으러 오세요';
+    const by = py + ph - 52;
+    if (I.show.fox) { const bw = g.measureText(bye).width; g.fillText(bye, x0 + (w - bw - 56) / 2 + 56, by); foxStamp(g, x0 + (w - bw - 56) / 2 + 22, by - 9, 22); }
+    else center(bye, by);
+}
+
+function cardGlass(g, W, H, I, t, A) {
+    const cs = t.g;
+    g.fillStyle = cs[0]; g.fillRect(0, 0, W, H);
+    const spots = [[0.12, 0.08, 0.9], [0.95, 0.3, 0.8], [0.15, 0.78, 0.85], [0.85, 0.95, 0.9]];
+    spots.forEach(([px, py, rr], k) => {
+        const R = Math.max(W, H) * rr * (H > W * 1.6 ? 0.6 : 1);
+        const rg = g.createRadialGradient(px * W, py * H, 0, px * W, py * H, R);
+        rg.addColorStop(0, rgba(cs[k % cs.length], 1)); rg.addColorStop(1, rgba(cs[k % cs.length], 0));
+        g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    });
+    bgTex(g, 0, 0, W, H, !!t.dark);
+    const ui = I.ui, PX = 86, PW = W - PX * 2, IN = 70, maxW = PW - IN * 2;
+    const av = I.show.avatar && A.thumb;
+    const head = [I.title, I.show.chapter && I.chapter].filter(Boolean).join('  ·  ');
+    const headH = head || av ? 110 : 30, footH = (I.show.who && I.who) || I.show.fox || (I.show.page && I.page) ? 120 : 40;
+    const font = (fs, small) => `${small ? 400 : 600} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: H - 220 - headH - footH - 90, max: 58, min: 22, lh: 1.62, subScale: 0.7, gap: 44 });
+    const PH = Math.max(Math.min(H - 220, 640), headH + m.total + footH + 90);
+    const PY = (H - PH) / 2;
+    g.save();
+    g.shadowColor = t.dark ? 'rgba(0,0,0,.35)' : 'rgba(60,20,40,.16)'; g.shadowBlur = 50; g.shadowOffsetY = 20;
+    g.fillStyle = t.panel; roundPath(g, PX, PY, PW, PH, 44); g.fill();
+    g.restore();
+    const sh = g.createLinearGradient(0, PY, 0, PY + PH);
+    sh.addColorStop(0, 'rgba(255,255,255,.28)'); sh.addColorStop(0.35, 'rgba(255,255,255,0)');
+    g.fillStyle = sh; roundPath(g, PX, PY, PW, PH, 44); g.fill();
+    g.strokeStyle = t.edge; g.lineWidth = 2.5; roundPath(g, PX + 1, PY + 1, PW - 2, PH - 2, 43); g.stroke();
+    g.textBaseline = 'alphabetic';
+    let hx = PX + IN;
+    if (av) { const d = 64; g.save(); g.beginPath(); g.arc(hx + d / 2, PY + 70, d / 2, 0, Math.PI * 2); g.clip(); coverImage(g, A.thumb, hx, PY + 70 - d / 2, d, d); g.restore(); g.strokeStyle = t.edge; g.lineWidth = 3; g.beginPath(); g.arc(hx + d / 2, PY + 70, d / 2 + 1, 0, Math.PI * 2); g.stroke(); hx += d + 20; }
+    if (head) { g.fillStyle = t.sub; g.font = `600 25px ${ui}`; g.fillText(fitText(g, head, PX + PW - IN - hx), hx, PY + 79); }
+    const top = PY + headH + 40, bottom = PY + PH - footH - 40;
+    drawLaid(g, m, { x: PX + IN, y: top + Math.max(0, bottom - top - m.total) / 2, w: maxW, align: 'center', color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.edge; g.fillRect(PX + (PW - 50) / 2, dy - 1, 50, 3); } });
+    const fy = PY + PH - 62;
+    if (I.show.who && I.who) {
+        g.font = `700 27px ${ui}`;
+        const s = fitText(g, I.who, maxW - 200), sw = g.measureText(s).width + 48;
+        g.fillStyle = t.dark ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.55)'; roundPath(g, PX + (PW - sw) / 2, fy - 38, sw, 54, 27); g.fill();
+        g.fillStyle = t.fg; g.fillText(s, PX + (PW - sw) / 2 + 24, fy - 2);
+    }
+    if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `500 22px ${ui}`; g.fillText(`p. ${I.page}`, PX + IN, fy - 4); }
+    if (I.show.fox) foxStamp(g, PX + PW - IN + 4, fy - 12, 24);
+}
+
+function cardLock(g, W, H, I, t, A) {
+    const img = I.show.avatar ? (A.full || A.thumb) : null;
+    if (img) {
+        coverImage(g, img, 0, 0, W, H);
+        const ov = g.createLinearGradient(0, 0, 0, H);
+        ov.addColorStop(0, 'rgba(0,0,0,.28)'); ov.addColorStop(0.5, 'rgba(0,0,0,.12)'); ov.addColorStop(1, 'rgba(0,0,0,.45)');
+        g.fillStyle = ov; g.fillRect(0, 0, W, H);
+    } else {
+        const lg = g.createLinearGradient(0, 0, W * 0.4, H);
+        t.g.forEach((c, k) => lg.addColorStop(k / (t.g.length - 1), c));
+        g.fillStyle = lg; g.fillRect(0, 0, W, H);
+        bgTex(g, 0, 0, W, H, true);
+    }
+    const ui = I.ui;
+    g.textBaseline = 'alphabetic';
+    const d = cardDate(I);
+    const tm = String(I.time || '').match(/(\d{1,2}):(\d{2})/);
+    const clock = tm ? `${tm[1]}:${tm[2]}` : `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const big = H < 1200 ? 150 : 188;
+    const cy = H < 1200 ? 150 : 210;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 20;
+    g.fillStyle = t.fg; g.font = `600 30px ${ui}`;
+    const ds = `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK[d.getDay()]}요일`;
+    g.fillText(ds, (W - g.measureText(ds).width) / 2, cy);
+    g.font = `300 ${big}px ${ui}`;
+    if ('letterSpacing' in g) g.letterSpacing = '-4px';
+    g.fillText(clock, (W - g.measureText(clock).width) / 2, cy + big * 0.98);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.restore();
+    // the notification
+    const NX = 54, NW = W - NX * 2, IN = 40, maxW = NW - IN * 2;
+    const ny = cy + big + 70;
+    const title = (I.show.who && I.who) || I.title || '';
+    const headH = 78, titleH = title ? 50 : 0;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const bottomLimit = H - 200;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottomLimit - ny - headH - titleH - 70, max: 42, min: 22, lh: 1.5, subScale: 0.84, gap: 26 });
+    const NH = headH + titleH + m.total + 60;
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 40; g.shadowOffsetY = 12;
+    g.fillStyle = t.card; roundPath(g, NX, ny, NW, NH, 40); g.fill();
+    g.restore();
+    // app icon + name + "now"
+    const ix = NX + IN, iy = ny + 30;
+    g.fillStyle = '#fff1e4'; roundPath(g, ix, iy, 46, 46, 12); g.fill();
+    if (foxImage?.complete && foxImage.naturalWidth) g.drawImage(foxImage, ix + 3, iy + 3, 40, 40);
+    g.fillStyle = t.sub; g.font = `600 24px ${ui}`;
+    const app = [APP_NAME, I.show.chapter && I.chapter].filter(Boolean).join(' · ');
+    g.fillText(fitText(g, app.toUpperCase(), maxW - 150), ix + 62, iy + 32);
+    const now = '지금';
+    g.font = `500 22px ${ui}`; g.fillText(now, NX + NW - IN - g.measureText(now).width, iy + 32);
+    let y = ny + headH + 30;
+    if (title) { g.fillStyle = t.ink; g.font = `700 32px ${ui}`; g.fillText(fitText(g, title, maxW), NX + IN, y + 4); y += titleH - 22; }
+    LOOK.dark = !!t.darkCard;
+    drawLaid(g, m, { x: NX + IN, y, w: maxW, color: t.ink, subColor: t.sub, font });
+    // the bottom of a lock screen: two round buttons and the home bar
+    const by = H - 110;
+    for (const bx of [130, W - 130]) { g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.arc(bx, by, 48, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#ffffff';
+    roundPath(g, 130 - 9, by - 22, 18, 44, 5); g.fill();
+    roundPath(g, W - 130 - 24, by - 16, 48, 34, 8); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.arc(W - 130, by + 1, 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.85)'; roundPath(g, W / 2 - 80, H - 30, 160, 10, 5); g.fill();
+    if (I.show.page && I.page) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `500 22px ${ui}`; const p = `p. ${I.page}`; g.fillText(p, (W - g.measureText(p).width) / 2, by + 8); }
+}
+
+const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, magazine: cardMagazine, cover: cardCover, letter: cardLetter, diary: cardDiary, polaroid: cardPolaroid, memo: cardMemo, ticket: cardTicket, receipt: cardReceipt, glass: cardGlass, lock: cardLock, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster };
 
 /** Draw a card. info: text, trans, transFirst, who, chapter, title, page, time, hl, show, commu, seed; assets: thumb/full images. */
 /**
@@ -2630,9 +3267,23 @@ function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4
 }
 
 function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}) {
-    const L = CARD_LAYOUTS[layoutKey] || CARD_LAYOUTS.underline;
-    const t = L.tints[tintIdx] || L.tints[0];
+    if (!CARD_LAYOUTS[layoutKey]) layoutKey = 'underline';
+    const L = CARD_LAYOUTS[layoutKey];
+    const t = tintOf(layoutKey, tintIdx, info.custom);
     FIT.fs = 0; FIT.cut = false; FIT.max = 0;
+    const st = { ...CARD_STYLE_DEFAULT, ...(info.style || {}) };
+    resetLook();
+    Object.assign(LOOK, {
+        scale: Math.max(0.7, Math.min(1.4, (Number(st.size) || 100) / 100)),
+        lh: (CARD_GAPS[st.gap] || CARD_GAPS.normal)[1],
+        align: t.commu ? 'auto' : (CARD_ALIGNS[st.align] ? st.align : 'auto'),
+        mark: t.commu ? 'none' : (st.mark === 'auto' || !CARD_MARKS[st.mark] ? (L.mark || 'none') : st.mark),
+        tex: CARD_TEXES[st.tex] ? st.tex : 'none',
+        hl: t.custom ? t.hl : (info.hl || '#ffe066'),
+        fg: t.fg || '#222',
+        dark: !!t.dark,
+        rnd: seeded((Number(info.seed) || 7) + 11),
+    });
     canvas.width = 1080;
     canvas.height = height;
     const g = canvas.getContext('2d');
@@ -2640,7 +3291,8 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}) {
     const show = { who: true, chapter: true, avatar: true, page: true, fox: true, title: true, ...(info.show || {}) };
     if (t.commu) return drawCommunity(canvas, { ...info, who: show.who ? info.who : '', chapter: show.chapter ? info.chapter : '' }, t);
     const f = pageFonts();
-    const I = { ...info, ui: `${f.uiFont}, sans-serif`, read: `${f.readFont}, sans-serif` };
+    const pick = cardFontFamily(st.font);
+    const I = { ...info, ui: pick ? `${pick}, ${f.uiFont}, sans-serif` : `${f.uiFont}, sans-serif`, read: pick ? `${pick}, ${f.readFont}, sans-serif` : `${f.readFont}, sans-serif` };
     I.show = show;
     if (!show.title) I.title = '';
     (CARD_DRAW[layoutKey] || cardUnderline)(g, canvas.width, canvas.height, I, t, assets);
@@ -2677,6 +3329,10 @@ function pageOf(mesId) {
     for (let k = 0; k <= mesId && k < chat.length; k++) if (!isRealSystem(chat[k])) n += String(chat[k].mes || '').length;
     return Math.max(1, Math.ceil(n / per));
 }
+function mesDate(mesId) {
+    const d = new Date(msg(mesId)?.send_date ?? NaN);
+    return isNaN(d) ? Date.now() : d.getTime();
+}
 function mesTime(mesId) {
     const d = new Date(msg(mesId)?.send_date ?? NaN);
     return isNaN(d) ? '' : d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -2704,6 +3360,139 @@ function cardLayoutOf(s) {
     s.cardShow = { who: true, chapter: true, avatar: true, page: true, fox: s.cardFox !== false, title: true, ...(s.cardShow || {}) };
     if (!CARD_RATIOS[s.cardRatio] && s.cardRatio !== 'auto') s.cardRatio = '4:5';
     return s.cardLayout;
+}
+
+// ---- v1.19 · card editor pieces shared by the one-card and many-cards editors
+
+const CX_TABS = {
+    design: ['디자인', 'fa-palette'],
+    text: ['글', 'fa-pen'],
+    look: ['꾸미기', 'fa-wand-magic-sparkles'],
+    show: ['넣을 것', 'fa-list-check'],
+    notes: ['노트', 'fa-layer-group'],
+    mask: ['가리기', 'fa-tape'],
+};
+function cxTabsHtml(keys, cur) {
+    if (!keys.includes(cur)) cur = keys[0];
+    return `<div class="stbs-cx-tabs" role="tablist">${keys.map(k => `<button type="button" role="tab" class="stbs-cx-tab ${k === cur ? 'on' : ''}" data-cxtab="${k}" aria-selected="${k === cur}"><i class="fa-solid ${CX_TABS[k][1]}"></i><span>${CX_TABS[k][0]}</span></button>`).join('')}</div>`;
+}
+const cxPane = (key, cur, html) => `<div class="stbs-cx-pane ${key === cur ? 'on' : ''}" data-pane="${key}" role="tabpanel">${html}</div>`;
+function bindCxTabs(body) {
+    const s = settings();
+    const panes = body.querySelector('.stbs-cx-panes');
+    const open = (k) => {
+        if (!body.querySelector(`[data-pane="${k}"]`)) return;
+        body.querySelectorAll('[data-cxtab]').forEach(b => { const on = b.dataset.cxtab === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+        body.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('on', p.dataset.pane === k));
+        if (panes) panes.scrollTop = 0;
+        s.cardTab = k; saveSettings();
+    };
+    body.querySelector('.stbs-cx-tabs')?.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-cxtab]');
+        if (b) { e.stopPropagation(); open(b.dataset.cxtab); b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
+    });
+    // a tab that does not exist in this editor (e.g. "글" in the many-cards one) → the first tab
+    if (!body.querySelector('.stbs-cx-pane.on')) open(body.querySelector('[data-cxtab]')?.dataset.cxtab);
+    return open;
+}
+
+/** Design tiles, colour chips (+ "내 색") and size: the first tab of both card editors. */
+function designPaneHtml(s, layout, layouts, ratioId = '') {
+    const c = cardCustomOf(s);
+    return `<section class="stbs-cx-sec">
+            <div class="stbs-cx-lays">${layouts.map(([k, L]) => `<button type="button" class="stbs-cx-lay ${k === layout ? 'active' : ''}" data-layout="${k}" title="${L.name}"><canvas class="stbs-cx-thumb" data-thumb="${k}" width="216" height="270"></canvas><span>${L.name}</span></button>`).join('')}</div>
+        </section>
+        <section class="stbs-cx-sec">
+            <div class="stbs-cx-h">색</div>
+            <div class="stbs-cx-tints" id="stbs-cx-tints"></div>
+            <div class="stbs-custom" id="stbs-cx-custom" hidden>
+                <label><input type="color" data-custom="bg" value="${c.bg}"><span>배경</span></label>
+                <label><input type="color" data-custom="fg" value="${c.fg || (lumHex(c.bg) < 0.2 ? '#f4f1ea' : '#22201c')}"><span>글자</span></label>
+                <label><input type="color" data-custom="accent" value="${c.accent}"><span>포인트</span></label>
+                <button type="button" class="stbs-chip ${c.fg ? '' : 'on'}" data-custom-auto title="배경에 맞춰 글자색을 골라요">글자색 자동</button>
+            </div>
+        </section>
+        <section class="stbs-cx-sec">
+            <div class="stbs-cx-h">크기</div>
+            <div class="stbs-seg stbs-seg-wrap stbs-seg-fill" ${ratioId ? `id="${ratioId}"` : ''}>${CARD_RATIO_KEYS.map(r => `<button type="button" data-ratio="${r}" class="${r === s.cardRatio ? 'active' : ''}">${RATIO_NAMES[r]}</button>`).join('')}</div>
+        </section>`;
+}
+function tintChipsHtml(layout, cur) {
+    const chips = CARD_LAYOUTS[layout].tints.map((t, k) => {
+        const sw = t.commu ? t.card : t.g ? `linear-gradient(135deg, ${t.g.join(', ')})` : t.paper && layout !== 'letter' && layout !== 'receipt' ? t.paper : t.bg || t.note || `rgb(${t.veil})`;
+        const dot = t.commu ? t.accent : t.mark || t.stamp || t.me || t.tr || t.fg;
+        return `<button type="button" class="stbs-cx-tint ${k === cur ? 'active' : ''}" data-tint="${k}" title="${t.name}"><span style="background:${sw}"><i style="background:${dot}"></i></span>${t.name}</button>`;
+    });
+    if (layout !== 'commu') chips.push(`<button type="button" class="stbs-cx-tint stbs-cx-own ${cur === -1 ? 'active' : ''}" data-tint="-1" title="배경·글자·포인트 색을 직접 골라요"><span></span>내 색</button>`);
+    return chips.join('');
+}
+function bindCustomColors(body, s, layoutNow, redraw) {
+    const c = cardCustomOf(s);
+    const box = body.querySelector('#stbs-cx-custom');
+    const fgIn = box?.querySelector('[data-custom="fg"]');
+    const autoBtn = box?.querySelector('[data-custom-auto]');
+    const autoFg = () => (lumHex(c.bg) < 0.2 ? '#f4f1ea' : '#22201c');
+    box?.addEventListener('input', (e) => {
+        const k = e.target.dataset?.custom;
+        if (!k) return;
+        e.stopPropagation();
+        c[k] = e.target.value;
+        if (k === 'bg' && !c.fg && fgIn) fgIn.value = autoFg();
+        autoBtn?.classList.toggle('on', !c.fg);
+        s.cardCustom = c; saveSettings(); redraw();
+    });
+    autoBtn?.addEventListener('click', (e) => { e.stopPropagation(); c.fg = ''; if (fgIn) fgIn.value = autoFg(); autoBtn.classList.add('on'); saveSettings(); redraw(); });
+    return () => { if (box) box.hidden = !(s.cardTints[layoutNow()] === -1 && layoutNow() !== 'commu'); };
+}
+
+/** "꾸미기": font, size, line gap, alignment, highlight style and background pattern. */
+function lookPaneHtml(s) {
+    const st = cardStyleOf(s);
+    const seg = (key, map, cur) => `<div class="stbs-seg stbs-seg-wrap stbs-seg-fill" data-look="${key}">${Object.entries(map).map(([k, v]) => `<button type="button" data-v="${k}" class="${k === cur ? 'active' : ''}">${Array.isArray(v) ? v[0] : v}</button>`).join('')}</div>`;
+    const fonts = cardFontChoices();
+    if (!fonts.some(([k]) => k === st.font)) st.font = 'theme';
+    return `<section class="stbs-cx-sec">
+            <div class="stbs-cx-h">글꼴 <span class="stbs-dim">이 기기·테마에 있는 글꼴만 보여요</span></div>
+            <div class="stbs-font-list" data-look="font">${fonts.map(([k, n]) => `<button type="button" data-v="${esc(k)}" class="stbs-font ${k === st.font ? 'active' : ''}"><b style="font-family:${esc(cardFontFamily(k) || 'var(--stbs-read-font, inherit)')}">가나다 Aa</b><span>${esc(n)}</span></button>`).join('')}</div>
+        </section>
+        <section class="stbs-cx-sec">
+            <div class="stbs-cx-h stbs-between"><span>글자 크기</span><b class="stbs-look-val" id="stbs-look-size">${st.size}%</b></div>
+            <input type="range" class="stbs-range" min="70" max="140" step="5" value="${st.size}" data-look-range="size" aria-label="글자 크기">
+            <div class="stbs-hint">글이 길면 카드에 맞게 알아서 줄어들어요.</div>
+            <div class="stbs-cx-h">줄 간격</div>${seg('gap', CARD_GAPS, st.gap)}
+            <div class="stbs-cx-h">정렬</div>${seg('align', CARD_ALIGNS, st.align)}
+        </section>
+        <section class="stbs-cx-sec">
+            <div class="stbs-cx-h">강조 <span class="stbs-dim">줄마다 칠하기 · 색은 형광펜 색(내 색이면 포인트 색)</span></div>${seg('mark', CARD_MARKS, st.mark)}
+            <div class="stbs-cx-h">배경 무늬</div>${seg('tex', CARD_TEXES, st.tex)}
+        </section>
+        <div class="stbs-cx-reset"><button type="button" class="stbs-chip" data-look-reset><i class="fa-solid fa-rotate-left"></i> 꾸미기 처음으로</button></div>`;
+}
+function bindLookPane(body, s, redraw) {
+    const st = s.cardStyle;
+    const pane = body.querySelector('[data-pane="look"]');
+    if (!pane) return;
+    const sizeLbl = pane.querySelector('#stbs-look-size');
+    const range = pane.querySelector('[data-look-range="size"]');
+    const paint = () => {
+        pane.querySelectorAll('[data-look]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('active', b.dataset.v === String(st[g.dataset.look]))));
+        if (range) range.value = st.size;
+        if (sizeLbl) sizeLbl.textContent = `${st.size}%`;
+    };
+    pane.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-look] [data-v]');
+        if (b) {
+            const key = b.closest('[data-look]').dataset.look;
+            st[key] = b.dataset.v;
+            saveSettings(); paint();
+            if (key === 'font') ensureCardFont(st.font, redraw);
+            redraw();
+            return;
+        }
+        if (e.target.closest('[data-look-reset]')) { Object.assign(st, CARD_STYLE_DEFAULT); saveSettings(); paint(); redraw(); }
+    });
+    range?.addEventListener('input', (e) => { e.stopPropagation(); st.size = Number(range.value) || 100; if (sizeLbl) sizeLbl.textContent = `${st.size}%`; saveSettings(); redraw(true); });
+    ensureCardFont(st.font, redraw);
 }
 
 const CARD_SHOW = [['who', '화자 이름'], ['title', '캐릭터 이름(제목)'], ['chapter', '챕터'], ['avatar', '프로필 사진'], ['page', '쪽수'], ['fox', '여우 도장']];
@@ -2734,33 +3523,30 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         title: c.groupId ? (c.groups?.find?.(x => x.id === c.groupId)?.name || c.name2 || '') : (c.name2 || ''),
         page: pageOf(mesId),
         time: mesTime(mesId),
+        date: mesDate(mesId),
         hl: s.colors[note?.color ?? 0] || s.colors[0] || '#ffe066',
     };
     const chapter0 = sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '';
     const who0 = who ?? speaker(mesId);
     const urls = avatarUrls(mesId);
     const assets = {};
-    const tileHtml = Object.entries(CARD_LAYOUTS).map(([k, L]) =>
-        `<button type="button" class="stbs-cx-lay ${k === layout ? 'active' : ''}" data-layout="${k}"><canvas class="stbs-cx-thumb" data-thumb="${k}" width="216" height="270"></canvas><span>${L.name}</span></button>`).join('');
+    cardStyleOf(s); cardCustomOf(s);
+    const tab0 = ['design', 'text', 'look', 'show', 'mask'].includes(s.cardTab) ? s.cardTab : 'design';
     const body = openModal('명대사 카드', `
         <div class="stbs-cx">
-            <div class="stbs-cx-view"><canvas id="stbs-card-canvas"></canvas></div>
-            <div class="stbs-cx-side">
-                <section class="stbs-cx-sec">
-                    <div class="stbs-cx-h">디자인</div>
-                    <div class="stbs-cx-lays">${tileHtml}</div>
-                    <div class="stbs-cx-row"><span class="stbs-cx-k">색</span><div class="stbs-cx-tints" id="stbs-cx-tints"></div></div>
-                    <div class="stbs-cx-row"><span class="stbs-cx-k">크기</span><div class="stbs-seg stbs-seg-wrap" id="stbs-cx-ratio">${CARD_RATIO_KEYS.map(r => `<button type="button" data-ratio="${r}" class="${r === s.cardRatio ? 'active' : ''}">${RATIO_NAMES[r]}</button>`).join('')}</div></div>
-                </section>
-                <section class="stbs-cx-sec">
-                    <div class="stbs-cx-h stbs-between"><span>문장</span>
-                        <div class="stbs-seg stbs-seg-sm">
-                            <button type="button" data-break="keep" title="채팅에서 보이던 그대로">원문 줄바꿈</button>
-                            <button type="button" data-break="sentence" title="문장마다 줄을 바꿔요">문장마다</button>
-                            <button type="button" data-break="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
-                        </div>
+            <div class="stbs-cx-view"><div class="stbs-cx-stage"><canvas id="stbs-card-canvas"></canvas></div></div>
+            <div class="stbs-cx-side has-tabs">
+                ${cxTabsHtml(['design', 'text', 'look', 'show', 'mask'], tab0)}
+                <div class="stbs-cx-panes">
+                ${cxPane('design', tab0, designPaneHtml(s, layout, Object.entries(CARD_LAYOUTS), 'stbs-cx-ratio'))}
+                ${cxPane('text', tab0, `<section class="stbs-cx-sec">
+                    <div class="stbs-cx-h">문장</div>
+                    <div class="stbs-seg stbs-seg-fill">
+                        <button type="button" data-break="keep" title="채팅에서 보이던 그대로">원문 줄바꿈</button>
+                        <button type="button" data-break="sentence" title="문장마다 줄을 바꿔요">문장마다</button>
+                        <button type="button" data-break="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
                     </div>
-                    <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="4">${esc(text)}</textarea>
+                    <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="6">${esc(text)}</textarea>
                     <div class="stbs-hint">빈 줄을 넣으면 문단이 나뉘어요. 길면 글자가 알아서 작아져요.</div>
                 </section>
                 <details class="stbs-cx-sec stbs-cx-fold" ${trans ? 'open' : ''}>
@@ -2776,16 +3562,20 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
                     <div class="stbs-cx-h stbs-between"><span>게시판 반응</span><button type="button" class="stbs-chip" data-reroll title="제목·댓글·숫자를 새로 뽑아요"><i class="fa-solid fa-dice"></i> 다시 뽑기</button></div>
                     <input id="stbs-commu-title" class="text_pole" maxlength="40" placeholder="글 제목">
                     <textarea id="stbs-commu-cm" class="text_pole stbs-textarea" rows="3" placeholder="댓글을 한 줄에 하나씩 (4개까지)"></textarea>
-                </section>
-                <section class="stbs-cx-sec">
+                </section>`)}
+                ${cxPane('look', tab0, lookPaneHtml(s))}
+                ${cxPane('show', tab0, `<section class="stbs-cx-sec">
                     <div class="stbs-cx-h">카드에 넣을 것</div>
                     <div class="stbs-cx-checks">${CARD_SHOW.map(([k, n]) => `<button type="button" class="stbs-cx-check ${s.cardShow[k] ? 'on' : ''}" data-show="${k}" aria-pressed="${!!s.cardShow[k]}"><i class="fa-solid fa-check"></i>${n}</button>`).join('')}</div>
+                </section>
+                <section class="stbs-cx-sec">
                     <div class="stbs-cx-row2">
                         <label><span>화자</span><input id="stbs-card-who" class="text_pole" value="${esc(who0)}"></label>
                         <label><span>챕터 · 출처</span><input id="stbs-card-ch" class="text_pole" value="${esc(chapter0)}"></label>
                     </div>
-                </section>
-                ${maskSectionHtml()}
+                </section>`)}
+                ${cxPane('mask', tab0, maskSectionHtml())}
+                </div>
             </div>
             <div class="stbs-cx-foot">
                 <div class="stbs-btn" id="stbs-card-copy"><i class="fa-solid fa-copy"></i> 이미지 복사</div>
@@ -2813,19 +3603,20 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         who: whoIn.value.trim(),
         chapter: chIn.value.trim(),
         show: s.cardShow,
+        style: s.cardStyle,
+        custom: s.cardCustom,
         seed,
         commu: { seed, title: cTitle.value.trim(), comments: cCm.value.split('\n') },
     });
     const tint = (k) => s.cardTints[k] ?? 0;
+    let customBox = () => { };
     const renderTints = () => {
-        body.querySelector('#stbs-cx-tints').innerHTML = CARD_LAYOUTS[layout].tints.map((t, k) => {
-            const sw = t.commu ? t.card : t.bg || `rgb(${t.veil})`;
-            const dot = t.mark || t.hl || t.fg;
-            return `<button type="button" class="stbs-cx-tint ${k === tint(layout) ? 'active' : ''}" data-tint="${k}" title="${t.name}"><span style="background:${sw}"><i style="background:${t.commu ? t.accent : dot}"></i></span>${t.name}</button>`;
-        }).join('');
+        body.querySelector('#stbs-cx-tints').innerHTML = tintChipsHtml(layout, tint(layout));
         body.querySelector('#stbs-commu-box').hidden = layout !== 'commu';
+        customBox();
     };
     const view = body.querySelector('.stbs-cx-view');
+    const stage = body.querySelector('.stbs-cx-stage');
     const warn = document.createElement('div');
     warn.className = 'stbs-cx-warn';
     warn.hidden = true;
@@ -2838,7 +3629,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             ? `<i class="fa-solid fa-scissors"></i><span>한 장에 담기엔 너무 길어서 끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-split><i class="fa-solid fa-layer-group"></i> 여러 장으로 나눠 저장</button>`
             : `<i class="fa-solid fa-scissors"></i><span>글이 길어서 끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
     };
-    const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); };
+    const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; };
     // little live previews of every design, with this very text
     const off = document.createElement('canvas');
     const drawThumbs = () => {
@@ -2876,6 +3667,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         }
         const ra = e.target.closest('[data-ratio]');
         if (ra) {
+            if (ra.closest('.stbs-cx-warn')) bindTab('design');
             s.cardRatio = ra.dataset.ratio; saveSettings();
             body.querySelectorAll('#stbs-cx-ratio [data-ratio]').forEach(x => x.classList.toggle('active', x.dataset.ratio === s.cardRatio));
             redraw();
@@ -2947,6 +3739,9 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         }, 'image/png');
     });
     bindMaskSection(body, () => { redraw(); thumbsSoon(); });
+    const bindTab = bindCxTabs(body);
+    customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
+    bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
     fillCommu();
     renderTints();
     redraw();
@@ -3987,6 +4782,7 @@ function cardBase(mesId, note = null) {
         title: c.groupId ? (c.groups?.find?.(x => x.id === c.groupId)?.name || c.name2 || '') : (c.name2 || ''),
         page: pageOf(mesId),
         time: mesTime(mesId),
+        date: mesDate(mesId),
         hl: s.colors[note?.color ?? 0] || s.colors[0] || '#ffe066',
         who: speaker(mesId),
         chapter: sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '',
@@ -4011,10 +4807,13 @@ function drawSeriesMark(g, W, H, layout, t, k, n) {
     if (layout === 'minimal') { x = W - 46 - 40 - w; y = 46 + 40; }
     if (layout === 'chat') { x = W - 110 - w; y = 132 / 2 - h / 2; }
     if (layout === 'subtitle') { x = W - 120 - w; y = Math.round(H * 0.075) / 2 - h / 2; }
-    const dark = t.dark || t.darkBg || layout === 'subtitle';
-    g.fillStyle = dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.07)';
+    if (layout === 'receipt') { x = (W - w) / 2; y = 18; }
+    if (layout === 'ticket') { y = 34; }
+    const onColour = ['subtitle', 'cover', 'ticket', 'lock', 'glass'].includes(layout);
+    const dark = t.dark || t.darkBg || onColour;
+    g.fillStyle = dark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.07)';
     roundPath(g, x, y, w, h, h / 2); g.fill();
-    g.fillStyle = layout === 'subtitle' ? '#d0d0d0' : (t.sub || '#888');
+    g.fillStyle = onColour ? '#f2f2f2' : (t.sub || '#888');
     g.fillText(s, x + 15, y + h / 2 + 1);
     g.restore();
 }
@@ -4043,33 +4842,35 @@ function openCardSeries(notes, name = '') {
     const items = notes.map(n => ({ n, info: { ...cardBase(n.mesId, n), text: noteText(n), trans: n.trans || '', seed: parseInt(hash(noteText(n)).slice(0, 6), 36) || 7 }, assets: {} }));
     let cur = 0;
     const layouts = Object.entries(CARD_LAYOUTS).filter(([k]) => k !== 'commu');
+    cardStyleOf(s); cardCustomOf(s);
+    const tabs = ['design', 'look', 'show', 'notes', 'mask'];
+    const tab0 = tabs.includes(s.cardTab) ? s.cardTab : 'design';
     const body = openModal(`카드 ${notes.length}장`, `
         <div class="stbs-cx">
             <div class="stbs-cx-view stbs-cx-series">
-                <canvas id="stbs-card-canvas"></canvas>
+                <div class="stbs-cx-stage"><canvas id="stbs-card-canvas"></canvas></div>
                 <div class="stbs-series-nav">
                     <button type="button" data-step="-1" title="앞 장" aria-label="앞 장"><i class="fa-solid fa-chevron-left"></i></button>
                     <span id="stbs-series-at">1 / ${notes.length}</span>
                     <button type="button" data-step="1" title="다음 장" aria-label="다음 장"><i class="fa-solid fa-chevron-right"></i></button>
                 </div>
             </div>
-            <div class="stbs-cx-side">
-                <section class="stbs-cx-sec">
-                    <div class="stbs-cx-h">디자인 <span class="stbs-dim">모든 장에 똑같이</span></div>
-                    <div class="stbs-cx-lays">${layouts.map(([k, L]) => `<button type="button" class="stbs-cx-lay ${k === layout ? 'active' : ''}" data-layout="${k}"><canvas class="stbs-cx-thumb" data-thumb="${k}" width="216" height="270"></canvas><span>${L.name}</span></button>`).join('')}</div>
-                    <div class="stbs-cx-row"><span class="stbs-cx-k">색</span><div class="stbs-cx-tints" id="stbs-cx-tints"></div></div>
-                    <div class="stbs-cx-row"><span class="stbs-cx-k">크기</span><div class="stbs-seg stbs-seg-wrap">${CARD_RATIO_KEYS.map(r => `<button type="button" data-ratio="${r}" class="${r === s.cardRatio ? 'active' : ''}">${RATIO_NAMES[r]}</button>`).join('')}</div></div>
-                </section>
-                <section class="stbs-cx-sec">
+            <div class="stbs-cx-side has-tabs">
+                ${cxTabsHtml(tabs, tab0)}
+                <div class="stbs-cx-panes">
+                ${cxPane('design', tab0, `<div class="stbs-hint stbs-cx-note">디자인은 모든 장에 똑같이 들어가요.</div>${designPaneHtml(s, layout, layouts)}`)}
+                ${cxPane('look', tab0, lookPaneHtml(s))}
+                ${cxPane('show', tab0, `<section class="stbs-cx-sec">
                     <div class="stbs-cx-h">카드에 넣을 것</div>
                     <div class="stbs-cx-checks">${[...CARD_SHOW, ['count', `장 번호 (1 / ${notes.length})`]].map(([k, n]) => `<button type="button" class="stbs-cx-check ${(k === 'count' ? s.cardShow.count !== false : s.cardShow[k]) ? 'on' : ''}" data-show="${k}"><i class="fa-solid fa-check"></i>${n}</button>`).join('')}</div>
-                </section>
-                <section class="stbs-cx-sec">
-                    <div class="stbs-cx-h">들어갈 노트</div>
+                </section>`)}
+                ${cxPane('notes', tab0, `<section class="stbs-cx-sec">
+                    <div class="stbs-cx-h">들어갈 노트 <span class="stbs-dim">누르면 그 장을 보여줘요</span></div>
                     <ol class="stbs-series-list">${items.map((it, k) => `<li data-goto="${k}" class="${k === 0 ? 'on' : ''}"><span>${esc(clip(it.info.text.replace(/\s+/g, ' '), 46))}</span></li>`).join('')}</ol>
                     <div class="stbs-hint">문장을 고치려면 카드를 한 장씩 만들어 주세요. 여기서는 디자인만 맞춰요.</div>
-                </section>
-                ${maskSectionHtml()}
+                </section>`)}
+                ${cxPane('mask', tab0, maskSectionHtml())}
+                </div>
             </div>
             <div class="stbs-cx-foot">
                 ${navigator.canShare ? '<div class="stbs-btn" id="stbs-series-share"><i class="fa-solid fa-share-nodes"></i> 공유</div>' : ''}
@@ -4078,7 +4879,7 @@ function openCardSeries(notes, name = '') {
         </div>`, { wide: 'x' });
     const canvas = body.querySelector('#stbs-card-canvas');
     const tint = (k) => s.cardTints[k] ?? 0;
-    const infoAt = (k) => ({ ...items[k].info, show: s.cardShow, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
+    const infoAt = (k) => ({ ...items[k].info, show: s.cardShow, style: s.cardStyle, custom: s.cardCustom, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
     const draw = (cv, k, lay = layout, ratio = s.cardRatio) => drawCard(cv, infoAt(k), lay, tint(lay), ratio, items[k].assets);
     const redraw = () => {
         draw(canvas, cur);
@@ -4092,10 +4893,8 @@ function openCardSeries(notes, name = '') {
         draw(off, cur, tc.dataset.thumb, '4:5');
         const tg = tc.getContext('2d'); tg.clearRect(0, 0, tc.width, tc.height); tg.drawImage(off, 0, 0, tc.width, tc.height);
     });
-    const renderTints = () => {
-        body.querySelector('#stbs-cx-tints').innerHTML = CARD_LAYOUTS[layout].tints.map((t, k) =>
-            `<button type="button" class="stbs-cx-tint ${k === tint(layout) ? 'active' : ''}" data-tint="${k}" title="${t.name}"><span style="background:${t.bg || `rgb(${t.veil})`}"><i style="background:${t.mark || t.fg}"></i></span>${t.name}</button>`).join('');
-    };
+    let customBox = () => { };
+    const renderTints = () => { body.querySelector('#stbs-cx-tints').innerHTML = tintChipsHtml(layout, tint(layout)); customBox(); };
     body.addEventListener('click', (e) => {
         const st = e.target.closest('[data-step]');
         if (st) { cur = (cur + Number(st.dataset.step) + items.length) % items.length; redraw(); return; }
@@ -4144,6 +4943,11 @@ function openCardSeries(notes, name = '') {
         }
     });
     bindMaskSection(body, () => { redraw(); drawThumbs(); });
+    bindCxTabs(body);
+    const thumbsSoon = debounce(drawThumbs, 700);
+    const redrawSoon = debounce(redraw, 100);
+    customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
+    bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
     renderTints();
     redraw();
     Promise.all([loadFoxImage(), document.fonts?.ready?.catch?.(() => { }), ...items.map(it => cardAssets(it.n.mesId).then(a => { it.assets = a; }))])
@@ -4322,7 +5126,7 @@ function openSummaryCard(kind, chapterId = null) {
     }
     const body = openModal(kind === 'chapter' ? '챕터 요약 카드' : '독서 기록 카드', `
         <div class="stbs-cx">
-            <div class="stbs-cx-view"><canvas id="stbs-card-canvas"></canvas></div>
+            <div class="stbs-cx-view"><div class="stbs-cx-stage"><canvas id="stbs-card-canvas"></canvas></div></div>
             <div class="stbs-cx-side">
                 <section class="stbs-cx-sec">
                     <div class="stbs-cx-row"><span class="stbs-cx-k">색</span><div class="stbs-cx-tints">${SUMMARY_TINTS.map((t, k) => `<button type="button" class="stbs-cx-tint ${k === s.summaryTint ? 'active' : ''}" data-tint="${k}"><span style="background:${t.bg}"><i style="background:${t.accent}"></i></span>${t.name}</button>`).join('')}</div></div>
@@ -4658,7 +5462,7 @@ function renderLibrary() {
     const chip = (v, label) => `<div class="stbs-chip ${kind === v ? 'active' : ''}" data-act="lib-kind" data-k="${v}">${label}</div>`;
     return `
         <div class="stbs-search-bar"><i class="fa-solid fa-magnifying-glass stbs-search-ico"></i>
-            <input id="stbs-lib-q" type="search" placeholder="모든 채팅의 노트·책갈피에서 찾기…" value="${esc(ui.libQ || '')}" autocomplete="off"></div>
+            <input id="stbs-lib-q" type="search" placeholder="노트·책갈피 찾기…" value="${esc(ui.libQ || '')}" autocomplete="off"></div>
         <div class="stbs-row stbs-wrap">${chip('all', '전체')}${chip('note', '노트')}${chip('bookmark', '책갈피')}
             <div class="stbs-chip stbs-sort" data-act="lib-refresh" title="다시 읽어 오기"><i class="fa-solid fa-rotate ${library.loading ? 'fa-spin' : ''}"></i></div></div>
         ${tags.length ? `<div class="stbs-row stbs-wrap stbs-tag-row">${tags.slice(0, 20).map(([t, n]) => `<span class="stbs-tag ${tag === t ? 'on' : ''}" data-act="lib-tag" data-tag="${esc(t)}">#${esc(t)} <span class="stbs-dim">${n}</span></span>`).join('')}</div>` : ''}
