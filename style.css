@@ -1536,3 +1536,9 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
     .stbs-cx-view .stbs-cx-warn > i { display: none; }
     .stbs-cx-view .stbs-cx-warn .stbs-chip i { display: none; }
 }
+
+/* v1.20 — the panel list sits in one wrapper that takes no space of its own (faster to insert) */
+.stbs-flow { display: contents; }
+.stbs-body > .stbs-flow > * { flex-shrink: 0; }
+/* v1.20 — four line-break choices: two by two on a narrow phone instead of three plus one */
+@media (max-width: 480px) { .stbs-seg.stbs-seg-fill:has(> :nth-child(4)) > button { flex: 1 1 40%; } }

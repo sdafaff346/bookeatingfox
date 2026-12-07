@@ -42,7 +42,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.19.1';
+const VERSION = '1.20.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -208,7 +208,13 @@ const STOPWORDS = new Set(('그리고 그런데 하지만 그래서 그러나 �
 
 // ---------------------------------------------------------------- helpers
 
-const ctx = () => SillyTavern.getContext();
+// SillyTavern.getContext() builds a fresh object with hundreds of fields on every call. Loops over a long
+// chat call it thousands of times, so keep one for the rest of the current task (cleared right after).
+let ctxMemo = null;
+const ctx = () => {
+    if (!ctxMemo) { ctxMemo = SillyTavern.getContext(); queueMicrotask(() => { ctxMemo = null; }); }
+    return ctxMemo;
+};
 const $id = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -223,8 +229,21 @@ function hash(str) {
     return (h >>> 0).toString(36) + str.length.toString(36);
 }
 
-/** Raw message markdown -> plain text for snippets/search/stats. */
+/** Raw message markdown -> plain text for snippets/search/stats. Same text → same answer, so remember it. */
+const plainMemo = new Map();
 function plain(mes) {
+    if (typeof mes === 'string' && mes.length > 40) {
+        let v = plainMemo.get(mes);
+        if (v === undefined) {
+            if (plainMemo.size > 6000) plainMemo.clear();
+            v = plainNow(mes);
+            plainMemo.set(mes, v);
+        }
+        return v;
+    }
+    return plainNow(mes);
+}
+function plainNow(mes) {
     return String(mes ?? '')
         .replace(/<[^>]*>/g, ' ')
         .replace(/^[ \t]*(#{1,6}|>+)[ \t]+/gm, '')
@@ -568,18 +587,59 @@ function decorateMessage(i) {
 }
 
 function decorateChapters() {
-    document.querySelectorAll('#chat .stbs-chapter-div').forEach(e => e.remove());
     const s = settings();
-    if (!s.enabled || !s.showChapters || !hasChat()) return;
-    sortedChapters().forEach((c, k) => {
-        const mesEl = document.querySelector(`#chat .mes[mesid="${c.mesId}"]`);
+    const want = s.enabled && s.showChapters && hasChat() ? sortedChapters() : [];
+    const old = document.querySelectorAll('#chat .stbs-chapter-div');
+    if (!want.length) { old.forEach(e => e.remove()); return; }
+    // one pass over the drawn messages instead of one search per chapter (thousands of messages after a far jump)
+    const wanted = new Set(want.map(c => c.mesId));
+    const els = new Map();
+    for (const el of document.querySelectorAll('#chat .mes[mesid]')) {
+        const i = Number(el.getAttribute('mesid'));
+        if (wanted.has(i)) els.set(i, el);
+    }
+    const keep = new Set();
+    want.forEach((c, k) => {
+        const mesEl = els.get(c.mesId);
         if (!mesEl) return;
+        const tag = `${k + 1}|${c.title}`;
+        const prev = mesEl.previousElementSibling;
+        // already in place and unchanged: leave it (no flicker, no work for other extensions' observers)
+        if (prev?.classList.contains('stbs-chapter-div') && prev.dataset.chapter === c.id && prev.dataset.tag === tag && !keep.has(prev)) { keep.add(prev); return; }
         const div = document.createElement('div');
         div.className = 'stbs-chapter-div';
         div.dataset.chapter = c.id;
+        div.dataset.tag = tag;
         div.innerHTML = `<span class="stbs-chapter-line"></span><span class="stbs-chapter-title"><span class="stbs-ch-num">${k + 1}장</span>${esc(c.title)}</span><span class="stbs-chapter-line"></span>`;
         mesEl.parentNode.insertBefore(div, mesEl);
+        keep.add(div);
     });
+    old.forEach(e => { if (!keep.has(e)) e.remove(); });
+}
+
+/**
+ * Highlights for messages far off screen are drawn when they come near (a far jump can draw thousands
+ * of messages at once — painting hundreds of highlights then only made the wait longer).
+ */
+const DECORATE_NOW_MAX = 40;
+let decoObserver = null;
+function decorateLater(el) {
+    if (!decoObserver) {
+        decoObserver = new IntersectionObserver((entries) => {
+            for (const en of entries) {
+                if (!en.isIntersecting) continue;
+                decoObserver.unobserve(en.target);
+                if (!en.target.isConnected) continue;
+                const i = Number(en.target.getAttribute('mesid'));
+                if (!isNaN(i)) decorateMessage(i);
+            }
+        }, { root: $id('chat'), rootMargin: '1500px 0px' });
+    }
+    decoObserver.observe(el);
+}
+function stopDecorateLater() {
+    decoObserver?.disconnect();
+    decoObserver = null;
 }
 
 function decorateAll() {
@@ -588,14 +648,26 @@ function decorateAll() {
     // buttons and ribbon. Loading hundreds of old messages at once stays light.
     const s = settings();
     const on = s.enabled && hasChat();
-    const withNotes = new Set(on ? data().notes.filter(n => n.start != null).map(n => n.mesId) : []);
-    const marked = new Set(on ? data().bookmarks.map(b => b.mesId) : []);
+    const d = on ? data() : null;
+    const withNotes = new Set(on ? d.notes.filter(n => n.start != null).map(n => n.mesId) : []);
+    const marked = new Set(on ? d.bookmarks.map(b => b.mesId) : []);
+    const todo = [];
     document.querySelectorAll('#chat .mes[mesid]').forEach(el => {
         const i = Number(el.getAttribute('mesid'));
-        if (withNotes.has(i) || el.querySelector('mark.stbs-hl')) { decorateMessage(i); return; }
+        if (withNotes.has(i) || el.querySelector('mark.stbs-hl')) { todo.push(el); return; }
         ensureMesButtons(el);
         el.classList.toggle('stbs-bm', on && s.showRibbon && marked.has(i));
     });
+    if (todo.length <= DECORATE_NOW_MAX) { todo.forEach(el => decorateMessage(Number(el.getAttribute('mesid')))); return; }
+    // many: the ones on screen now, the rest as you scroll to them
+    // (no measuring here: that would force the browser to lay out thousands of new messages right now)
+    stopDecorateLater();
+    for (const el of todo) {
+        const i = Number(el.getAttribute('mesid'));
+        ensureMesButtons(el);
+        el.classList.toggle('stbs-bm', on && s.showRibbon && marked.has(i));
+        decorateLater(el);
+    }
 }
 
 const MES_BUTTONS = `
@@ -756,7 +828,7 @@ function guardScroller(sc) {
     const USER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     const hooked = new Map(); // frame window → document
     const hookFrames = () => {
-        for (const f of sc.querySelectorAll('iframe')) {
+        for (const f of sc.getElementsByTagName('iframe')) {
             let w, d;
             try { w = f.contentWindow; d = f.contentDocument; } catch { continue; }
             if (!w || !d || hooked.get(w) === d) continue;
@@ -1659,6 +1731,62 @@ function sentencePerLine(text) {
         .replace(/\s*\n\s*/g, ' ')
         .replace(/([.!?。！？…~]+["'”’)\]」』]*)\s+(?=\S)/g, '$1\n')
         .trim()).filter(Boolean).join('\n\n');
+}
+/**
+ * "자동 문단": tidy a text into easy-to-read paragraphs — every line of dialogue on its own, narration
+ * gathered two or three sentences at a time (a long paragraph is cut at sentence ends, short ones stay).
+ * Blank lines the writer put in stay as paragraph breaks.
+ */
+const QUOTE_PAIRS = { '"': '"', '“': '”', '「': '」', '『': '』', "'": "'", '‘': '’' };
+function splitUnits(par) {
+    const t = par.replace(/\s*\n\s*/g, '\n').replace(/[ \t]+/g, ' ').trim();
+    const units = [];
+    let cur = '', close = '', talk = false;
+    const push = () => { const u = cur.trim(); if (u) units.push(u); cur = ''; };
+    for (let k = 0; k < t.length; k++) {
+        const ch = t[k], next = t[k + 1] ?? '';
+        if (close) {
+            cur += ch;
+            if (ch === close && (ch !== "'" || !/[\p{L}\p{N}]/u.test(next))) {
+                close = '';
+                // a line of dialogue that ends its sentence ("…했어." 그가 말했다 → two pieces);
+                // a quote in the middle of a sentence ("안녕" 하고 웃었다) stays in it
+                if ((talk || /^["“「『‘']/.test(cur.trim())) && /[.!?。！？…~]/.test(cur.trim().slice(-2, -1)) && (/\s/.test(next) || next === '')) push();
+                talk = false;
+            }
+            continue;
+        }
+        if (ch === '\n') {
+            // a single line break: keep the line apart only when it is a line of dialogue
+            if (/^["“「『‘]/.test(t.slice(k + 1)) || /["”」』’]$/.test(cur.trim())) push(); else cur += ' ';
+            continue;
+        }
+        if (QUOTE_PAIRS[ch] && (!cur || /\s$/.test(cur)) && t.indexOf(QUOTE_PAIRS[ch], k + 1) !== -1) {
+            talk = !cur.trim();
+            cur += ch; close = QUOTE_PAIRS[ch];
+            continue;
+        }
+        cur += ch;
+        if (/[.!?。！？…~]/.test(ch) && !/[.!?。！？…~)\]」』”’"']/.test(next) && (/\s/.test(next) || next === '')) push();
+    }
+    push();
+    return units;
+}
+function tidyParagraphs(text) {
+    const PAR_SOFT = 90, PAR_MAX = 180, PAR_SENT = 3;
+    const out = [];
+    for (const par of String(text ?? '').replace(/\r/g, '').split(/\n[ \t]*\n+/)) {
+        let group = [], len = 0;
+        const flush = () => { if (group.length) out.push(group.join(' ')); group = []; len = 0; };
+        for (const u of splitUnits(par)) {
+            const talk = /^["“「『‘']/.test(u);
+            if (talk) { flush(); out.push(u); continue; }
+            if (group.length && (len >= PAR_SOFT || len + u.length > PAR_MAX || group.length >= PAR_SENT)) flush();
+            group.push(u); len += u.length;
+        }
+        flush();
+    }
+    return out.join('\n\n');
 }
 const oneParagraph = (text) => String(text).replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
 
@@ -3547,6 +3675,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
                         <button type="button" data-break="keep" title="채팅에서 보이던 그대로">원문 줄바꿈</button>
                         <button type="button" data-break="sentence" title="문장마다 줄을 바꿔요">문장마다</button>
                         <button type="button" data-break="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
+                        <button type="button" data-break="tidy" title="읽기 편하게 문단을 나눠요: 대사는 한 줄씩 따로, 서술은 두세 문장씩">자동 문단</button>
                     </div>
                     <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="6">${esc(text)}</textarea>
                     <div class="stbs-hint">빈 줄을 넣으면 문단이 나뉘어요. 길면 글자가 알아서 작아져요.</div>
@@ -3701,7 +3830,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         const br = e.target.closest('[data-break]');
         if (br) {
             const mode = br.dataset.break;
-            const apply = (v, orig) => mode === 'keep' ? orig : mode === 'sentence' ? sentencePerLine(v) : oneParagraph(v);
+            const apply = (v, orig) => mode === 'keep' ? orig : mode === 'sentence' ? sentencePerLine(v) : mode === 'tidy' ? tidyParagraphs(v) : oneParagraph(v);
             ta.value = apply(ta.value, original);
             if (tr.value.trim()) tr.value = mode === 'keep' ? tr.value : apply(tr.value, tr.value);
             body.querySelectorAll('[data-break]').forEach(x => x.classList.toggle('active', x === br));
@@ -4235,8 +4364,9 @@ function renderPanel() {
     updateTrashBadge();
     $id('stbs-panel')?.classList.toggle('in-trash', ui.tab === 'trash');
     const daily = ['notes', 'toc', 'bookmarks', 'stats'].includes(ui.tab) && !(ui.tab === 'notes' && ui.scrap) ? dailyHtml() : '';
-    body.innerHTML = daily + ({ toc: renderToc, bookmarks: renderBookmarks, notes: renderNotes, search: renderSearch, stats: renderStats, trash: renderTrash, library: renderLibrary }[ui.tab] || renderNotes)();
-    body.scrollTop = scroll;
+    // one wrapper (display: contents) → SillyTavern's own page observers check one new element, not hundreds
+    body.innerHTML = '<div class="stbs-flow">' + daily + ({ toc: renderToc, bookmarks: renderBookmarks, notes: renderNotes, search: renderSearch, stats: renderStats, trash: renderTrash, library: renderLibrary }[ui.tab] || renderNotes)() + '</div>';
+    if (scroll) body.scrollTop = scroll; // (setting 0 on a fresh list would only force an early layout)
     if (keepLib !== null) { const lq = $id('stbs-lib-q'); if (lq) { lq.focus(); lq.setSelectionRange(keepLib, keepLib); } }
     if (ui.tab === 'search') {
         const q = $id('stbs-q');
@@ -4468,7 +4598,7 @@ function renderSearch() {
                 .map(c => `<option value="${c.id}" ${ui.chapterScope === c.id ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}
             </select>` : ''}
         </div>
-        <div id="stbs-results">${searchResults()}</div>`;
+        <div id="stbs-results"><div class="stbs-flow">${searchResults()}</div></div>`;
     return html;
 }
 
@@ -4658,7 +4788,7 @@ function renderStats() {
 
 const runSearch = debounce(() => {
     const r = $id('stbs-results');
-    if (r) r.innerHTML = searchResults();
+    if (r) r.innerHTML = '<div class="stbs-flow">' + searchResults() + '</div>';
 }, 250);
 
 const runLibSearch = debounce(() => { if (ui.tab === 'library') renderPanel(); }, 250);
@@ -4674,7 +4804,7 @@ function onPanelInput(e) {
 
 async function onPanelClick(e) {
     const tab = e.target.closest('[data-tab]');
-    if (tab) { ui.tab = tab.dataset.tab; if (tab.dataset.tab !== 'notes') endSelecting(); renderPanel(); $id('stbs-body').scrollTop = 0; return; }
+    if (tab) { ui.tab = tab.dataset.tab; if (tab.dataset.tab !== 'notes') endSelecting(); $id('stbs-body').scrollTop = 0; renderPanel(); return; }
     // multi-select mode: tapping a note card toggles it
     if (ui.selecting && !e.target.closest('[data-act]')) {
         const card = e.target.closest('.stbs-note[data-note]');
@@ -4693,7 +4823,7 @@ async function onPanelClick(e) {
         switch (act.dataset.act) {
             case 'close': closePanel(); break;
             case 'export': openExport(); break;
-            case 'trash': if (ui.tab !== 'trash') { ui.prevTab = ui.tab; ui.tab = 'trash'; endSelecting(); } else ui.tab = ui.prevTab || 'notes'; renderPanel(); $id('stbs-body').scrollTop = 0; break;
+            case 'trash': if (ui.tab !== 'trash') { ui.prevTab = ui.tab; ui.tab = 'trash'; endSelecting(); } else ui.tab = ui.prevTab || 'notes'; $id('stbs-body').scrollTop = 0; renderPanel(); break;
             case 'trash-back': ui.tab = ui.prevTab || 'notes'; renderPanel(); break;
             case 'trash-filter': ui.trashFilter = act.dataset.f; renderPanel(); break;
             case 'trash-restore': restoreTrash(id); break;
@@ -4753,7 +4883,7 @@ async function onPanelClick(e) {
             case 'note-del': await deleteNote(id); break;
             case 'search-word': ui.q = act.dataset.w; ui.tab = 'search'; renderPanel(); break;
             case 'rate': openRatingEditor(act.dataset.target); break;
-            case 'scrap-open': ui.scrap = id; endSelecting(); renderPanel(); $id('stbs-body').scrollTop = 0; break;
+            case 'scrap-open': ui.scrap = id; endSelecting(); $id('stbs-body').scrollTop = 0; renderPanel(); break;
             case 'scrap-back': ui.scrap = null; renderPanel(); break;
             case 'scrap-new': openScrapEditor(); break;
             case 'scrap-rename': { const sb = getScrap(id); if (sb) openScrapEditor({ scrap: sb }); break; }
@@ -5898,6 +6028,7 @@ function onChatChanged() {
     ui.q = ''; ui.chapterScope = 'all'; ui.noteFilter = 'all'; ui.scrap = null; endSelecting();
     ui.noteTag = ''; ui.dailyShift = 0;
     library.at = 0;
+    stopDecorateLater();
     reconcile();
     setTimeout(decorateAll, 50);
     refreshPanel();
@@ -5905,7 +6036,9 @@ function onChatChanged() {
 }
 
 function bindGlobal() {
-    const { eventSource, event_types: E } = ctx();
+    const { event_types: E } = ctx();
+    // every SillyTavern event starts from fresh state (it may have just swapped the chat)
+    const eventSource = { on: (ev, fn) => ctx().eventSource.on(ev, (...a) => { ctxMemo = null; return fn(...a); }) };
     eventSource.on(E.CHAT_CHANGED, onChatChanged);
     // the user is writing / a reply is coming: stop holding the old position so the chat can follow
     for (const ev of [E.CHAT_CHANGED, E.MESSAGE_SENT, E.GENERATION_STARTED]) if (ev) eventSource.on(ev, () => { releaseHold?.('chat activity'); releaseGuard?.('chat activity'); });
@@ -5991,6 +6124,7 @@ function injectTemplateButtons() {
     registerCommands();
     const { eventSource, event_types } = ctx();
     eventSource.on(event_types.APP_READY, () => {
+        ctxMemo = null;
         buildSettingsUI();
         buildWandItem();
         document.getElementById('stbs-font')?.remove();
