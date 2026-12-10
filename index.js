@@ -21,18 +21,20 @@ const DEFAULTS = Object.freeze({
     cardShow: null,
     cardFox: true,
     cardTransFirst: false,
+    cardTransMode: 'block',     // 번역 배치: 'block' 한데 모아 · 'inter' 문단마다 번갈아
     cardMasks: '',        // (before v1.18) one list for every character — now only offered as a suggestion
     cardMasksBy: {},      // words hidden under tape, per character / group (comma separated)
     cardMaskTape: 0,      // tape colour (MASK_TAPES)
     cardStyle: null,      // v1.19 card look: font, size, line gap, align, highlight, background pattern
     cardCustom: null,     // v1.19 "내 색": { bg, fg, accent } — fg '' = picked from the background
     cardTab: 'design',    // v1.19 last open tab of the card editor
-    searchHidden: 'all',
+    cardPresets: [],      // v1.22 내 프리셋
+    searchHidden: 'all',      // search: 'all' (hidden + shown) | 'shown' | 'hidden'
     dailyLine: true,      // today's line at the top of the panel
     dailyHidden: {},      // chat id → day it was dismissed
     bmSort: 'story',      // bookmarks: 'story' | 'mine'
     summaryTint: 0,
-    farReader: true,          // far-away (not yet drawn) messages open in a reading window first      // search: 'all' (hidden + shown) | 'shown' | 'hidden'
+    farReader: true,          // far-away (not yet drawn) messages open in a reading window first
     panel: null,
     sheetH: 0.62,
 });
@@ -42,7 +44,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.20.0';
+const VERSION = '1.22.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -170,6 +172,38 @@ const CARD_LAYOUTS = {
         { name: '민트', bg: '#cfeee2', fg: '#16392f', sub: '#4a7d6f', mark: '#2b9a77' },
         { name: '레몬', bg: '#f3e27a', fg: '#2c2608', sub: '#6e6324', mark: '#2c2608' },
         { name: '라벤더', bg: '#d9cff5', fg: '#251d45', sub: '#615691', mark: '#5b45c2' },
+    ] },
+    // v1.21
+    manuscript: { name: '원고지', tints: [
+        { name: '빨강 칸', bg: '#d8cdb9', paper: '#fcf9f2', grid: '#e8a698', fg: '#2a2520', sub: '#8b8173' },
+        { name: '초록 칸', bg: '#cdd5c4', paper: '#fafbf5', grid: '#9fc6a6', fg: '#1f2a22', sub: '#77836f' },
+        { name: '파랑 칸', bg: '#c8d1dd', paper: '#f9fbfe', grid: '#a6b9de', fg: '#1d2533', sub: '#76808f' },
+        { name: '밤', bg: '#1b1c20', paper: '#f3efe6', grid: '#d99a83', fg: '#2a2520', sub: '#8b8173', darkBg: true },
+    ] },
+    typewriter: { name: '타자기', tints: [
+        { name: '호두나무', bg: '#4a3628', paper: '#f7f1e3', fg: '#2a2622', sub: '#8d8474', mark: '#a8382c', line: '#c9bfae', clip: '#b9bcc2', darkBg: true },
+        { name: '리넨', bg: '#cfc6b8', paper: '#fdfbf6', fg: '#24231f', sub: '#8c887f', mark: '#33508a', line: '#d4d0c6', clip: '#9ea3ab' },
+        { name: '빛바랜', bg: '#2f2a26', paper: '#eadcbc', fg: '#2f2617', sub: '#86724f', mark: '#7d2f1f', line: '#cdb98d', clip: '#c7a96b', darkBg: true },
+        { name: '장밋빛', bg: '#e6cfcf', paper: '#fff8f6', fg: '#3b2a2c', sub: '#9e8285', mark: '#b2475e', line: '#ecd8d6', clip: '#d9b2b8' },
+    ] },
+    music: { name: '음악 가사', tints: [
+        { name: '새벽', g: ['#2b3a67', '#3e2f63', '#1b1d33'], dark: true },
+        { name: '노을', g: ['#ee9b6d', '#b9516d', '#4b2b55'], dark: true },
+        { name: '숲', g: ['#3f6b58', '#2b4a42', '#162420'], dark: true },
+        { name: '라일락', g: ['#a38bd1', '#6c5a9e', '#2e2647'], dark: true },
+        { name: '모노', g: ['#4a4a4a', '#2a2a2a', '#111111'], dark: true },
+    ] },
+    night: { name: '밤하늘', tints: [
+        { name: '한밤', g: ['#070b1f', '#131c45', '#2b2f66', '#4a3b72'], fg: '#f6f3ff', sub: '#c3c3e6', moon: '#fbe8b5', hill: '#090b1a', dark: true },
+        { name: '보랏빛', g: ['#120a24', '#2f1c55', '#6b3d86', '#b46a95'], fg: '#fff6fb', sub: '#e3c9e6', moon: '#ffe3ef', hill: '#120a1f', dark: true },
+        { name: '여명', g: ['#101b3d', '#2f3f78', '#8d6aa8', '#f2a58e'], fg: '#fffaf5', sub: '#f1dcd8', moon: '#fff3d1', hill: '#1d1730', dark: true },
+        { name: '오로라', g: ['#030d17', '#0b2a3a', '#14566a', '#3b9a85'], fg: '#f0fffb', sub: '#bde6dc', moon: '#e3fff6', hill: '#02080d', dark: true },
+    ] },
+    sns: { name: 'SNS 게시물', tints: [
+        { name: '하양', bg: '#eef1f5', card: '#ffffff', fg: '#14171a', sub: '#6e7781', mark: '#3b82f6', bloom: '#a78bfa', line: '#e9edf1' },
+        { name: '크림', bg: '#f4ece0', card: '#fffdf9', fg: '#2a221a', sub: '#8d8172', mark: '#e0702e', bloom: '#f2b880', line: '#efe7da' },
+        { name: '로즈', bg: '#f6e4e8', card: '#fffafb', fg: '#33212a', sub: '#9a7d88', mark: '#e0567f', bloom: '#f6a6c1', line: '#f3e4e9' },
+        { name: '다크', bg: '#0b0c0f', card: '#17191e', fg: '#eceef0', sub: '#8e97a1', mark: '#5b9bff', bloom: '#9b7bff', line: '#2a2e35', dark: true },
     ] },
     commu: { name: '커뮤 반응', tints: [CARD_COMMU.light, CARD_COMMU.dark] },
 };
@@ -1644,11 +1678,26 @@ function showSelPopup(sel) {
             hideSelPopup();
             openCard({ text: p.text || p.quote, mesId: p.mesId });
         } else if (act === 'copy') {
-            navigator.clipboard?.writeText(p.text || p.quote).then(() => toastr.success('복사했어요.'));
+            copyText(p.text || p.quote);
             hideSelPopup();
         }
     });
     placePopup(pop, sel.rect);
+}
+
+/** Copy text; on plain-http addresses (ST opened from another device) the clipboard API is missing, so fall back. */
+function copyText(text) {
+    const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+        document.body.appendChild(ta); ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch { ok = false; }
+        ta.remove();
+        if (ok) toastr.success('복사했어요.'); else toastr.warning('이 브라우저에서는 복사가 막혀 있어요.');
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toastr.success('복사했어요.'), fallback);
+    else fallback();
 }
 
 function showNotePopup(noteId, rect) {
@@ -1699,25 +1748,133 @@ const onSelectionChange = debounce(() => {
 
 // ---------------------------------------------------------------- quote card (canvas)
 
+/**
+ * Width of a piece of text in the current font, remembered per font: wrapping the same words again
+ * (every size tried while fitting, every design preview) costs a lookup instead of a measurement.
+ */
+const widthCache = new Map();
+function textWidth(g, s) {
+    const fk = g.letterSpacing && g.letterSpacing !== '0px' ? `${g.font}|${g.letterSpacing}` : g.font;
+    let m = widthCache.get(fk);
+    if (!m) {
+        if (widthCache.size > 40) widthCache.clear();
+        m = new Map(); widthCache.set(fk, m);
+    }
+    let w = m.get(s);
+    if (w === undefined) {
+        if (m.size > 6000) m.clear();
+        w = g.measureText(s).width; m.set(s, w);
+    }
+    return w;
+}
+/** Wrapped lines of one text: the same text, font and width give the same lines, so keep the last few. */
+const wrapCache = new Map();
+function clearTextCaches() { widthCache.clear(); wrapCache.clear(); }
+try { document.fonts?.addEventListener?.('loadingdone', clearTextCaches); } catch { /* old browsers */ }
 function wrapLines(g, text, maxW) {
+    const key = `${g.font}\u0001${g.letterSpacing || ''}\u0001${maxW}\u0001${text}`;
+    const hit = wrapCache.get(key);
+    if (hit) return hit.slice();
+    const lines = wrapLinesRaw(g, text, maxW);
+    if (wrapCache.size > 400) wrapCache.delete(wrapCache.keys().next().value);
+    wrapCache.set(key, lines);
+    return lines.slice();
+}
+/**
+ * v1.22 inline styles inside a card's text. In the text box they read **굵게**, ==형광펜==, __밑줄__,
+ * [[포인트 색]]; for layout each pair turns into one invisible switch character.
+ */
+const MK = { b: '', h: '', u: '', c: '' };
+const MK_RE = /[-]/;
+const MK_ALL = /[-]/g;
+function toMarks(t) {
+    return String(t ?? '').replace(/\*\*/g, MK.b).replace(/==/g, MK.h).replace(/__/g, MK.u).replace(/\[\[|\]\]/g, MK.c);
+}
+/** The text without any style marks (markup or switches). */
+const stripMarks = (t) => String(t ?? '').replace(/\*\*|==|__|\[\[|\]\]/g, '').replace(MK_ALL, '');
+function boldOf(f) {
+    const m = String(f).match(/^(italic\s+)?(\d{3}|bold|normal)\s+/);
+    if (!m) return `800 ${f}`;
+    const w = Number(m[2]) || (m[2] === 'bold' ? 700 : 400);
+    return `${m[1] || ''}${w >= 700 ? 900 : 800} ${f.slice(m[0].length)}`;
+}
+/** A line cut into runs of one style each; st carries the switches on from the line before. */
+function styleRuns(l, st) {
+    const out = [];
+    let cur = '';
+    const push = () => { if (cur) out.push({ t: cur, b: st.b, h: st.h, u: st.u, c: st.c }); cur = ''; };
+    for (const ch of l) {
+        if (ch === MK.b) { push(); st.b = !st.b; } else if (ch === MK.h) { push(); st.h = !st.h; }
+        else if (ch === MK.u) { push(); st.u = !st.u; } else if (ch === MK.c) { push(); st.c = !st.c; }
+        else cur += ch;
+    }
+    push();
+    return out;
+}
+/** Width of a piece of text that may hold style switches (bold letters are wider). */
+function advanceStyle(l, st) { styleRuns(l, st); }
+function styledWidth(g, s, st) {
+    if (!MK_RE.test(s)) { if (!st.b) return textWidth(g, s); }
+    const base = g.font, bold = boldOf(base);
+    let w = 0;
+    for (const r of styleRuns(s, st)) { if (r.b) g.font = bold; w += textWidth(g, r.t); g.font = base; }
+    return w;
+}
+function wrapStyled(g, text, maxW) {
     const lines = [];
+    const st = { b: false, h: false, u: false, c: false };
+    const W = (s) => styledWidth(g, s, { ...st });
+    const advance = (s) => styleRuns(s, st);
+    const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
+    for (const para of paras) {
+        if (!stripMarks(para).trim()) { advance(para); if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
+        const words = para.split(/(\s+)/);
+        let line = '', lw = 0;
+        for (const w of words) {
+            if (!w) continue;
+            const ww = W(w);
+            if (lw + ww <= maxW || !stripMarks(line).trim()) {
+                if (lw + ww > maxW) {
+                    for (const ch of w) {
+                        const cw = MK_RE.test(ch) ? 0 : W(ch);
+                        if (lw + cw > maxW && stripMarks(line)) { lines.push(line); line = ch; lw = cw; } else { line += ch; lw += cw; }
+                        advance(ch);
+                    }
+                } else { line += w; lw += ww; advance(w); }
+            } else {
+                lines.push(line.trimEnd());
+                line = w.trimStart(); lw = line ? W(line) : 0;
+                advance(w);
+            }
+        }
+        if (stripMarks(line).trim()) lines.push(line.trimEnd());
+    }
+    return lines;
+}
+function wrapLinesRaw(g, text, maxW) {
+    if (MK_RE.test(text)) return wrapStyled(g, text, maxW);
+    const lines = [];
+    const W = (s) => textWidth(g, s);
     const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
     for (const para of paras) {
         if (!para.trim()) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
         const words = para.split(/(\s+)/);
-        let line = '';
+        // line width = sum of its pieces (each measured once); close enough to one measurement
+        let line = '', lw = 0;
         for (const w of words) {
-            const test = line + w;
-            if (g.measureText(test).width <= maxW || !line.trim()) {
-                if (g.measureText(test).width > maxW) {
-                    // very long word: break by characters
+            if (!w) continue;
+            const ww = W(w);
+            if (lw + ww <= maxW || !line.trim()) {
+                if (lw + ww > maxW) {
+                    // very long word (or a whole line without spaces, as in Chinese/Japanese): break by characters
                     for (const ch of w) {
-                        if (g.measureText(line + ch).width > maxW && line) { lines.push(line); line = ch; } else line += ch;
+                        const cw = W(ch);
+                        if (lw + cw > maxW && line) { lines.push(line); line = ch; lw = cw; } else { line += ch; lw += cw; }
                     }
-                } else line = test;
+                } else { line += w; lw += ww; }
             } else {
                 lines.push(line.trimEnd());
-                line = w.trimStart();
+                line = w.trimStart(); lw = line ? W(line) : 0;
             }
         }
         if (line.trim()) lines.push(line.trimEnd());
@@ -1788,6 +1945,40 @@ function tidyParagraphs(text) {
     }
     return out.join('\n\n');
 }
+/** The 문장 buttons, for either box. */
+function reflowText(v, mode) {
+    return mode === 'sentence' ? sentencePerLine(v) : mode === 'tidy' ? tidyParagraphs(v) : mode === 'flow' ? oneParagraph(v) : v;
+}
+/**
+ * "원문에 맞추기": cut the translation into as many paragraphs as the original has, at sentence ends,
+ * each about as long (in share of the whole) as its original paragraph.
+ */
+function matchParagraphs(trans, orig) {
+    const op = String(orig || '').split(/\n[ \t]*\n+/).map(x => x.trim()).filter(Boolean);
+    const units = String(trans || '').replace(/\r/g, '').split(/\n[ \t]*\n+/).flatMap(p => splitUnits(p));
+    if (op.length <= 1 || units.length <= 1) return op.length <= 1 ? oneParagraph(trans) : String(trans || '').trim();
+    const n = Math.min(op.length, units.length);
+    const ow = op.map(x => x.replace(/\s+/g, '').length || 1);
+    // n groups: aim each cut at the same share of the translation as the original has reached
+    const oTotal = ow.reduce((a, x) => a + x, 0);
+    const uw = units.map(x => x.replace(/\s+/g, '').length || 1);
+    const uTotal = uw.reduce((a, x) => a + x, 0);
+    const cuts = [];
+    let acc = 0, reach = 0, u = 0;
+    for (let k = 0; k < n - 1; k++) {
+        reach += ow[k];
+        const target = uTotal * reach / oTotal;
+        // at least one sentence per group, and leave enough for the groups still to come
+        let best = Math.max(u + 1, cuts.length ? cuts[cuts.length - 1] + 1 : 1);
+        let sum = acc + uw.slice(u, best).reduce((a, x) => a + x, 0);
+        while (best < units.length - (n - 1 - k) && Math.abs(sum + uw[best] - target) < Math.abs(sum - target)) { sum += uw[best]; best++; }
+        cuts.push(best); acc = sum; u = best;
+    }
+    const out = [];
+    let from = 0;
+    for (const c of [...cuts, units.length]) { out.push(units.slice(from, c).join(' ')); from = c; }
+    return out.filter(Boolean).join('\n\n');
+}
 const oneParagraph = (text) => String(text).replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
 
 /** Lay out one text block: returns { lines } where '' marks a paragraph gap. */
@@ -1813,7 +2004,8 @@ const kNum = (n) => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, '')}�
 
 /** Community theme: the quote as a hot post on an invented board, with upvotes and reactions. */
 function drawCommunity(canvas, { text, trans = '', transFirst = false, who, chapter, commu = {} }, t) {
-    const W = canvas.width, H = canvas.height;
+    text = stripMarks(text); trans = stripMarks(trans);
+    const W = canvas.__stbsW || canvas.width, H = canvas.__stbsH || canvas.height;
     const g = canvas.getContext('2d');
     const read = `${pageFonts().readFont}, sans-serif`;
     const ui = `${pageFonts().uiFont}, sans-serif`;
@@ -2001,6 +2193,16 @@ const MASK_TAPES = [
     { name: '체크', kind: 'washi', base: '#f8df93', pat: 'gingham', ink: 'rgba(222,150,40,.26)' },
     { name: '검정 펜', kind: 'marker', base: '#17171a' },
     { name: '수정테이프', kind: 'correction', base: '#fcfcfa', edge: '#d9d9d3' },
+    // v1.21/22 — new ones go at the end so the tape people already picked stays the same
+    { name: '블러쉬 하트', kind: 'washi', base: '#f3d3d8', pat: 'hearts', ink: 'rgba(255,255,255,.88)', ink2: '#e9a8b4' },
+    { name: '별밤', kind: 'washi', base: '#2f3858', pat: 'stars', ink: '#f2dca6' },
+    { name: '들꽃', kind: 'washi', base: '#f6f0e4', pat: 'flowers', ink: '#e3a1ab', ink2: '#b6a6d6', leaf: '#a9bd98', dot: '#e8c477' },
+    { name: '파스텔', kind: 'washi', base: '#f9d8cf', pat: 'pastel', ink: 'rgba(255,255,255,.5)' },
+    { name: '오로라', kind: 'washi', base: '#dfe6ff', pat: 'holo', ink: 'rgba(255,255,255,.75)' },
+    { name: '레이스', kind: 'washi', base: '#fdfaf3', pat: 'lace', ink: 'rgba(176,156,128,.6)' },
+    { name: '형광펜', kind: 'highlighter', base: '#ffe27a' },
+    { name: '모자이크', kind: 'mosaic', base: '#9a9a9a' },
+    { name: '비밀 라벨', kind: 'sticker', base: '#fffdf7', ink: '#b9a58a' },
 ];
 
 /** The words to hide, longest first (so "패트릭 스미스" wins over "패트릭"). */
@@ -2064,6 +2266,50 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
         g.restore();
         return;
     }
+    if (tape.kind === 'highlighter') {
+        // a chisel-tip highlighter: flat, slanted ends, a second pass a little darker at the edges
+        const sl = TH * 0.22;
+        const shape = (inset) => { g.beginPath(); g.moveTo(sl + inset, inset); g.lineTo(TW - inset, inset); g.lineTo(TW - sl - inset, TH - inset); g.lineTo(inset, TH - inset); g.closePath(); };
+        g.fillStyle = tape.base; shape(0); g.fill();
+        g.globalAlpha = 0.35; g.fillStyle = mixHex(tape.base, '#e0a800', 0.35);
+        g.fillRect(sl * 0.5, 0, TW - sl, TH * 0.12); g.fillRect(sl * 0.5, TH * 0.88, TW - sl, TH * 0.12);
+        g.globalAlpha = 0.25; g.fillStyle = '#ffffff'; g.fillRect(sl, TH * 0.3, TW - sl * 2, TH * 0.08);
+        g.restore();
+        return;
+    }
+    if (tape.kind === 'mosaic') {
+        // real pixelation of what is under it (the word just drawn); a drawn mosaic if the canvas can't be read
+        if (pixelate(g, TW, TH)) { g.restore(); return; }
+        const fg = LOOK.fg || '#333', bgc = LOOK.dark ? '#2a2a2a' : '#eeeeee';
+        const cell = Math.max(4, TH / 3.2);
+        const cols = Math.max(2, Math.round(TW / cell)), rows = 3, cw = TW / cols, rh = TH / rows;
+        for (let yy = 0; yy < rows; yy++) for (let xx = 0; xx < cols; xx++) {
+            g.fillStyle = mixHex(fg, bgc, 0.35 + r() * 0.45);
+            g.fillRect(xx * cw, yy * rh, cw + 0.6, rh + 0.6);
+        }
+        g.restore();
+        return;
+    }
+    if (tape.kind === 'sticker') {
+        // a small paper label: rounded, a dotted border, "비밀" in quiet letters
+        g.shadowColor = 'rgba(60,40,20,.18)'; g.shadowBlur = TH * 0.12; g.shadowOffsetY = TH * 0.04;
+        roundPath(g, 0, 0, TW, TH, TH * 0.18);
+        g.fillStyle = tape.base; g.fill();
+        g.shadowColor = 'transparent';
+        g.setLineDash([TH * 0.05, TH * 0.06]); g.lineWidth = Math.max(1, TH * 0.035); g.strokeStyle = tape.ink;
+        roundPath(g, TH * 0.09, TH * 0.09, TW - TH * 0.18, TH * 0.82, TH * 0.12); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = tape.ink;
+        const word = TW > TH * 1.5 ? '비밀' : '♡';
+        g.font = `600 ${Math.round(TH * 0.38)}px sans-serif`;
+        g.textBaseline = 'middle';
+        if ('letterSpacing' in g) g.letterSpacing = `${Math.round(TH * 0.06)}px`;
+        const qw = g.measureText(word).width;
+        CanvasRenderingContext2D.prototype.fillText.call(g, word, (TW - qw) / 2, TH * 0.53);
+        if ('letterSpacing' in g) g.letterSpacing = '0px';
+        g.restore();
+        return;
+    }
     if (tape.kind === 'correction') {
         g.shadowColor = 'rgba(0,0,0,.16)'; g.shadowBlur = TH * 0.16; g.shadowOffsetY = TH * 0.05;
         roundPath(g, 0, 0, TW, TH, TH * 0.16);
@@ -2097,7 +2343,17 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
         p2.closePath();
     }
     g.shadowColor = 'rgba(0,0,0,.2)'; g.shadowBlur = TH * 0.2; g.shadowOffsetY = TH * 0.07;
-    g.fillStyle = tape.base; g.fill(p2);
+    g.fillStyle = tape.base;
+    if (tape.pat === 'pastel') {
+        const gr = g.createLinearGradient(0, 0, TW, TH * 0.4);
+        gr.addColorStop(0, '#f9d3c8'); gr.addColorStop(0.35, '#f3d6ea'); gr.addColorStop(0.7, '#d7e4f6'); gr.addColorStop(1, '#d9efe2');
+        g.fillStyle = gr;
+    } else if (tape.pat === 'holo') {
+        const gr = g.createLinearGradient(0, 0, TW, TH);
+        gr.addColorStop(0, '#f6d5f0'); gr.addColorStop(0.28, '#d3e2ff'); gr.addColorStop(0.52, '#d5f5ec'); gr.addColorStop(0.76, '#fbefd2'); gr.addColorStop(1, '#e7d7ff');
+        g.fillStyle = gr;
+    }
+    g.fill(p2);
     g.shadowColor = 'transparent';
     g.save(); g.clip(p2);
     g.fillStyle = tape.ink;
@@ -2108,6 +2364,51 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
     } else if (tape.pat === 'stripe') {
         const sp = TH * 0.34, bw = TH * 0.13;
         for (let x = -TH; x < TW + TH; x += sp) { g.beginPath(); g.moveTo(x, TH); g.lineTo(x + TH * 0.6, 0); g.lineTo(x + TH * 0.6 + bw, 0); g.lineTo(x + bw, TH); g.closePath(); g.fill(); }
+    } else if (tape.pat === 'hearts') {
+        // small hearts, white and rose by turns, in a loose half-drop
+        const sp = TH * 0.4, hs = TH * 0.085;
+        for (let row = 0, y = sp * 0.45; y < TH + sp; y += sp * 0.82, row++)
+            for (let x = (row % 2 ? sp / 2 : 0) + sp * 0.3, c = row; x < TW + sp; x += sp, c++) { g.fillStyle = c % 3 ? tape.ink : tape.ink2; heartPath(g, x, y, hs); }
+    } else if (tape.pat === 'stars') {
+        // a fine scatter of light, a few small four-point sparkles
+        for (let k = 0; k < TW / (TH * 0.07); k++) { g.globalAlpha = 0.35 + r() * 0.5; g.beginPath(); g.arc(r() * TW, r() * TH, TH * (0.012 + r() * 0.018), 0, Math.PI * 2); g.fill(); }
+        g.globalAlpha = 0.95;
+        for (let k = 0; k < TW / (TH * 0.55); k++) sparkle(g, r() * TW, TH * (0.2 + r() * 0.6), TH * (0.05 + r() * 0.04));
+        g.globalAlpha = 1;
+    } else if (tape.pat === 'flowers') {
+        // tiny wildflowers with a leaf, rose and lilac by turns
+        const sp = TH * 0.46;
+        for (let row = 0, y = TH * 0.28; y < TH + sp; y += sp * 0.78, row++)
+            for (let x = (row % 2 ? sp / 2 : 0) + sp * 0.2, c = row; x < TW + sp; x += sp, c++) {
+                const fr = TH * 0.055;
+                g.fillStyle = tape.leaf; g.beginPath(); g.ellipse(x + fr * 1.6, y + fr * 1.3, fr * 0.9, fr * 0.42, 0.7, 0, Math.PI * 2); g.fill();
+                g.fillStyle = c % 2 ? tape.ink : tape.ink2;
+                for (let q = 0; q < 5; q++) { const an = q / 5 * Math.PI * 2 + c; g.beginPath(); g.arc(x + Math.cos(an) * fr, y + Math.sin(an) * fr, fr * 0.72, 0, Math.PI * 2); g.fill(); }
+                g.fillStyle = tape.dot; g.beginPath(); g.arc(x, y, fr * 0.5, 0, Math.PI * 2); g.fill();
+            }
+    } else if (tape.pat === 'pastel') {
+        // a soft sheen across the middle
+        const sh = g.createLinearGradient(0, 0, 0, TH);
+        sh.addColorStop(0.25, 'rgba(255,255,255,0)'); sh.addColorStop(0.45, 'rgba(255,255,255,.45)'); sh.addColorStop(0.65, 'rgba(255,255,255,0)');
+        g.fillStyle = sh; g.fillRect(0, 0, TW, TH);
+    } else if (tape.pat === 'holo') {
+        // thin diagonal streaks of light and a few glints
+        g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = Math.max(1, TH * 0.02);
+        for (let x = -TH; x < TW + TH; x += TH * 0.32) { g.beginPath(); g.moveTo(x, TH); g.lineTo(x + TH * 0.7, 0); g.stroke(); }
+        g.fillStyle = tape.ink;
+        for (let k = 0; k < TW / (TH * 0.6); k++) sparkle(g, r() * TW, TH * (0.2 + r() * 0.6), TH * (0.04 + r() * 0.04));
+    } else if (tape.pat === 'lace') {
+        // scalloped lace along both long edges, eyelets down the middle
+        g.strokeStyle = tape.ink; g.lineWidth = Math.max(1, TH * 0.022);
+        const sc = TH * 0.16;
+        for (let x = sc / 2; x < TW + sc; x += sc) {
+            g.beginPath(); g.arc(x, TH * 0.16, sc * 0.5, 0, Math.PI); g.stroke();
+            g.beginPath(); g.arc(x, TH * 0.84, sc * 0.5, Math.PI, Math.PI * 2); g.stroke();
+        }
+        for (let x = sc; x < TW; x += sc * 1.4) {
+            g.beginPath(); g.ellipse(x, TH / 2, TH * 0.06, TH * 0.09, 0, 0, Math.PI * 2); g.stroke();
+            g.fillStyle = tape.ink; g.beginPath(); g.arc(x + sc * 0.7, TH / 2, TH * 0.018, 0, Math.PI * 2); g.fill();
+        }
     } else if (tape.pat === 'gingham') {
         const sp = TH * 0.36, bw = TH * 0.18;
         for (let x = 0; x < TW; x += sp) g.fillRect(x, 0, bw, TH);
@@ -2132,10 +2433,44 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
     g.restore();
 }
 
+function sparkle(g, x, y, s) {
+    g.beginPath();
+    g.moveTo(x, y - s); g.quadraticCurveTo(x, y, x + s, y); g.quadraticCurveTo(x, y, x, y + s); g.quadraticCurveTo(x, y, x - s, y); g.quadraticCurveTo(x, y, x, y - s);
+    g.closePath(); g.fill();
+}
+/** Pixelate the box (0,0)-(TW,TH) of the current drawing space in place. False when the canvas can't be read. */
+function pixelate(g, TW, TH) {
+    try {
+        const m = g.getTransform();
+        const pts = [[0, 0], [TW, 0], [0, TH], [TW, TH]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+        const x0 = Math.max(0, Math.floor(Math.min(...pts.map(p => p[0])))), y0 = Math.max(0, Math.floor(Math.min(...pts.map(p => p[1]))));
+        const x1 = Math.min(g.canvas.width, Math.ceil(Math.max(...pts.map(p => p[0])))), y1 = Math.min(g.canvas.height, Math.ceil(Math.max(...pts.map(p => p[1]))));
+        const w = x1 - x0, h = y1 - y0;
+        if (w < 2 || h < 2) return true;
+        const cell = Math.max(2, Math.round(h / 3.4));
+        const img = g.getImageData(x0, y0, w, h), d = img.data;
+        for (let by = 0; by < h; by += cell) for (let bx = 0; bx < w; bx += cell) {
+            let R = 0, G = 0, B = 0, A = 0, n = 0;
+            for (let y = by; y < Math.min(h, by + cell); y++) for (let x = bx; x < Math.min(w, bx + cell); x++) { const k = (y * w + x) * 4; R += d[k]; G += d[k + 1]; B += d[k + 2]; A += d[k + 3]; n++; }
+            R /= n; G /= n; B /= n; A /= n;
+            for (let y = by; y < Math.min(h, by + cell); y++) for (let x = bx; x < Math.min(w, bx + cell); x++) { const k = (y * w + x) * 4; d[k] = R; d[k + 1] = G; d[k + 2] = B; d[k + 3] = A; }
+        }
+        g.putImageData(img, x0, y0);
+        return true;
+    } catch { return false; }
+}
+function heartPath(g, x, y, s) {
+    g.beginPath();
+    g.moveTo(x, y + s * 0.9);
+    g.bezierCurveTo(x - s * 1.4, y - s * 0.1, x - s * 0.7, y - s * 1.2, x, y - s * 0.35);
+    g.bezierCurveTo(x + s * 0.7, y - s * 1.2, x + s * 1.4, y - s * 0.1, x, y + s * 0.9);
+    g.fill();
+}
+
 /** Tape over one masked word: a little longer than the word, never quite straight. */
 function drawTape(g, x, top, w, h, seed, tape) {
     const r = seeded(seed);
-    const flat = tape.kind === 'correction';
+    const flat = tape.kind === 'correction' || tape.kind === 'mosaic' || tape.kind === 'sticker' || tape.kind === 'highlighter';
     const padL = h * (flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04), padR = h * (flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04);
     const TW = w + padL + padR;
     const tilt = tape.kind === 'marker' ? (r() - 0.5) * 0.02 : flat ? 0 : (r() - 0.5) * 0.05;
@@ -2163,6 +2498,7 @@ function maskContext(g) {
         const top = bl === 'middle' ? y - fs * 0.62 : (bl === 'top' || bl === 'hanging') ? y - fs * 0.08 : y - fs * 0.92;
         this.save();
         this.shadowColor = 'transparent';
+        this.globalAlpha = 1;   // a tape never lets the name show through (typewriter ink fades lines)
         for (const [a, b] of ranges) {
             const sx = x0 + this.measureText(str.slice(0, a)).width * scale;
             const w = this.measureText(str.slice(a, b)).width * scale;
@@ -2190,6 +2526,15 @@ function tapeSwatch(t) {
     if (t.pat === 'dots') return `radial-gradient(circle, ${t.ink} 26%, transparent 28%) 0 0 / 7px 7px, ${t.base}`;
     if (t.pat === 'stripe') return `repeating-linear-gradient(60deg, ${t.ink} 0 2px, transparent 2px 6px), ${t.base}`;
     if (t.pat === 'gingham') return `repeating-linear-gradient(0deg, ${t.ink} 0 3px, transparent 3px 6px), repeating-linear-gradient(90deg, ${t.ink} 0 3px, transparent 3px 6px), ${t.base}`;
+    if (t.pat === 'hearts') return `radial-gradient(circle, ${t.ink} 22%, transparent 26%) 0 0 / 7px 7px, ${t.base}`;
+    if (t.pat === 'flowers') return `radial-gradient(circle, ${t.ink} 22%, transparent 26%) 0 0 / 8px 8px, radial-gradient(circle, ${t.ink2} 20%, transparent 24%) 4px 4px / 8px 8px, ${t.base}`;
+    if (t.pat === 'stars') return `radial-gradient(circle, ${t.ink} 12%, transparent 16%) 1px 2px / 6px 5px, ${t.base}`;
+    if (t.pat === 'pastel') return 'linear-gradient(100deg, #f9d3c8, #f3d6ea, #d7e4f6, #d9efe2)';
+    if (t.pat === 'holo') return 'repeating-linear-gradient(120deg, rgba(255,255,255,.5) 0 1px, transparent 1px 5px), linear-gradient(120deg, #f6d5f0, #d3e2ff, #d5f5ec, #fbefd2, #e7d7ff)';
+    if (t.pat === 'lace') return `radial-gradient(circle at 50% 0, transparent 2px, ${t.ink} 2.5px, transparent 3.2px) 0 0 / 6px 6px, ${t.base}`;
+    if (t.kind === 'highlighter') return t.base;
+    if (t.kind === 'mosaic') return 'conic-gradient(#8a8a8a 25%, #c4c4c4 0 50%, #a2a2a2 0 75%, #d6d6d6 0) 0 0 / 8px 8px';
+    if (t.kind === 'sticker') return t.base;
     return t.base;
 }
 
@@ -2270,46 +2615,137 @@ function splitForCards(text, fits) {
     return out.length ? out : [String(text || '')];
 }
 
+/**
+ * Cut a quote and its translation into cards together: paragraph pairs (the translation first
+ * matched to the original's paragraphs) are packed into as few cards as fit. A pair too long for
+ * one card is cut on its own, translation left out of that piece.
+ */
+function splitPairsForCards(text, trans, fits) {
+    const paras = (v) => String(v || '').split(/\n[ \t]*\n+/).map(x => x.trim()).filter(Boolean);
+    let po = paras(text), pt = paras(trans);
+    if (po.length !== pt.length) pt = paras(matchParagraphs(trans, text));
+    const n = Math.min(po.length, pt.length);
+    if (po.length > n) po = [...po.slice(0, n - 1), po.slice(n - 1).join('\n\n')];
+    if (pt.length > n) pt = [...pt.slice(0, n - 1), pt.slice(n - 1).join('\n\n')];
+    const pairs = po.map((o, k) => ({ o, t: pt[k] || '' }));
+    const take = (a, b) => ({ text: pairs.slice(a, b).map(p => p.o).join('\n\n'), trans: pairs.slice(a, b).map(p => p.t).filter(Boolean).join('\n\n') });
+    const ok = (a, b) => { const x = take(a, b); return fits(x.text, x.trans); };
+    const out = [];
+    let i = 0;
+    while (i < pairs.length) {
+        if (!ok(i, i + 1)) {
+            // one pair alone is too long: its original is cut like a plain long text
+            const one = (t) => fits(t, '');
+            splitForCards(pairs[i].o, one).forEach(t => out.push({ text: t, trans: '' }));
+            i++; continue;
+        }
+        let good = 1, step = 1;
+        while (i + good + step <= pairs.length && ok(i, i + good + step)) { good += step; step *= 2; }
+        let lo = good, hi = Math.min(pairs.length - i, good + step - 1);
+        while (hi > lo) { const m = (lo + hi + 1) >> 1; if (ok(i, i + m)) lo = m; else hi = m - 1; }
+        out.push(take(i, i + lo));
+        i += lo;
+    }
+    return out.length ? out : [{ text, trans }];
+}
+
 /** What the last card layout did with the text: smallest size used and whether it had to cut the end off. */
 const FIT = { fs: 0, cut: false, max: 0 };
 
+/**
+ * The text blocks of a card, in drawing order. Normally the quote, then its translation. With
+ * "문단마다 번역" (LOOK.inter) each paragraph of the quote is followed by the same paragraph of the
+ * translation; extra paragraphs on either side go with the last pair.
+ * Each block: { txt, small, pair } — small = drawn smaller (the second of a pair).
+ */
+function quoteBlocks(main, sub, transFirst) {
+    if (!sub) return [{ txt: main, small: false, pair: 0 }];
+    const [A, B] = transFirst ? [sub, main] : [main, sub];
+    if (!LOOK.inter) return [{ txt: A, small: false, pair: 0 }, { txt: B, small: true, pair: 0 }];
+    const pa = A.split(/\n[ \t]*\n+/).map(x => x.trim()).filter(Boolean);
+    const pb = B.split(/\n[ \t]*\n+/).map(x => x.trim()).filter(Boolean);
+    const n = Math.max(1, Math.min(pa.length, pb.length));
+    if (pa.length > n) pa.splice(n - 1, pa.length, pa.slice(n - 1).join('\n\n'));
+    if (pb.length > n) pb.splice(n - 1, pb.length, pb.slice(n - 1).join('\n\n'));
+    const out = [];
+    for (let k = 0; k < n; k++) {
+        if (pa[k]) out.push({ txt: pa[k], small: false, pair: k });
+        if (pb[k]) out.push({ txt: pb[k], small: true, pair: k });
+    }
+    return out;
+}
+
 function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 60, min = 22, lh = 1.6, subScale = 0.72, gap = 56, para = 0.55, prep = (s) => s }) {
-    main = String(main || '').trim(); sub = String(sub || '').trim();
+    main = toMarks(String(main || '').trim()); sub = toMarks(String(sub || '').trim());
     // the size / line gap picked under 꾸미기
     if (LOOK.scale !== 1) { max = Math.round(max * LOOK.scale); min = Math.max(16, Math.round(min * Math.min(1, LOOK.scale))); }
     lh *= LOOK.lh;
     // short lines may grow: a one-liner should fill the card, not float in it
-    if (max > min) { const n = (main + sub).replace(/\s+/g, '').length; max = Math.round(max * (n <= 24 ? 1.38 : n <= 48 ? 1.24 : n <= 80 ? 1.1 : 1)); }
-    const blocks = sub ? (transFirst ? [sub, main] : [main, sub]) : [main];
+    if (max > min) { const n = stripMarks(main + sub).replace(/\s+/g, '').length; max = Math.round(max * (n <= 24 ? 1.38 : n <= 48 ? 1.24 : n <= 80 ? 1.1 : 1)); }
+    const blocks = quoteBlocks(main, sub, transFirst);
+    const inter = blocks.length > 2 || (LOOK.inter && blocks.length === 2);
+    // space after each block: one divider gap between quote and translation, or (paragraph by
+    // paragraph) a hairline inside a pair and a paragraph gap between pairs
+    const gapsFor = (laid) => laid.map((b, k) => {
+        if (k === laid.length - 1) return 0;
+        if (!inter) return gap;
+        return laid[k + 1].pair === b.pair ? Math.round(b.lh * 0.18) : Math.round(Math.max(b.lh, laid[k + 1].lh) * Math.max(0.5, para) + 6);
+    });
     const measure = (size) => {
-        let total = sub ? gap : 0;
-        const laid = blocks.map((txt, k) => {
-            const small = k > 0;
+        const laid = blocks.map((bk) => {
+            const small = bk.small;
             const fs = Math.round(size * (small ? subScale : 1)), l = fs * lh;
             g.font = font(fs, small);
-            const lines = wrapLines(g, prep(txt), maxW);
+            const lines = wrapLines(g, prep(bk.txt), maxW);
             const h = lines.reduce((a, x) => a + (x === '' ? l * para : l), 0);
-            total += h;
-            return { lines, fs, lh: l, h, small };
+            return { lines, fs, lh: l, h, small, pair: bk.pair };
         });
-        return { laid, total };
+        const gaps = gapsFor(laid);
+        const gapSum = gaps.reduce((a, x) => a + x, 0);
+        return { laid, gaps, gapSum, total: laid.reduce((a, b) => a + b.h, 0) + gapSum };
     };
-    let size = max, m;
-    for (; size >= min; size -= 2) { m = measure(size); if (m.total <= avail) break; }
+    // the biggest size (max, max-2, max-4 … min) that fits: binary search instead of trying every step
+    let m = measure(max);
+    if (m.total > avail) {
+        const hi = Math.max(0, Math.floor((max - min) / 2));      // step of the smallest size
+        const mHi = measure(max - hi * 2);
+        if (mHi.total <= avail) {
+            let a = 0, b = hi, best = mHi;            // step a is too big, step b fits
+            while (b - a > 1) { const k = (a + b) >> 1; const t = measure(max - k * 2); if (t.total <= avail) { b = k; best = t; } else a = k; }
+            m = best;
+        } else m = mHi;
+    }
     FIT.fs = m.laid[0]?.fs || 0; FIT.cut = m.total > avail; FIT.max = max;
     if (m.total > avail) {
-        const room = avail - (sub ? gap : 0);
-        for (const b of m.laid) {
-            const share = room * (b.h / Math.max(1, m.total - (sub ? gap : 0)));
-            let h = 0; const keep = [];
-            for (const l of b.lines) { const x = l === '' ? b.lh * para : b.lh; if (h + x > share && keep.length) break; keep.push(l); h += x; }
-            while (keep.length && keep[keep.length - 1] === '') { keep.pop(); h -= b.lh * para; }
-            if (keep.length < b.lines.length && keep.length) keep[keep.length - 1] = keep[keep.length - 1].replace(/.?$/, '…');
-            b.lines = keep; b.h = h;
+        if (inter) {
+            // paragraph by paragraph: keep whole blocks from the top, cut the first one that doesn't fit
+            let used = 0, k = 0;
+            for (; k < m.laid.length; k++) {
+                const b = m.laid[k], gapB = m.gaps[k];
+                if (used + b.h <= avail) { used += b.h + gapB; continue; }
+                let h = 0; const keep = [];
+                for (const l of b.lines) { const x = l === '' ? b.lh * para : b.lh; if (used + h + x > avail) break; keep.push(l); h += x; }
+                while (keep.length && keep[keep.length - 1] === '') { keep.pop(); h -= b.lh * para; }
+                if (keep.length) { keep[keep.length - 1] = keep[keep.length - 1].replace(/.?$/, '…'); b.lines = keep; b.h = h; k++; }
+                break;
+            }
+            m.laid = m.laid.slice(0, Math.max(1, k));
+            m.gaps = gapsFor(m.laid);
+        } else {
+            const room = avail - m.gapSum;
+            for (const b of m.laid) {
+                const share = room * (b.h / Math.max(1, m.total - m.gapSum));
+                let h = 0; const keep = [];
+                for (const l of b.lines) { const x = l === '' ? b.lh * para : b.lh; if (h + x > share && keep.length) break; keep.push(l); h += x; }
+                while (keep.length && keep[keep.length - 1] === '') { keep.pop(); h -= b.lh * para; }
+                if (keep.length < b.lines.length && keep.length) keep[keep.length - 1] = keep[keep.length - 1].replace(/.?$/, '…');
+                b.lines = keep; b.h = h;
+            }
         }
-        m.total = m.laid.reduce((a, b) => a + b.h, sub ? gap : 0);
+        m.gapSum = m.gaps.reduce((a, x) => a + x, 0);
+        m.total = m.laid.reduce((a, b) => a + b.h, 0) + m.gapSum;
     }
-    m.gap = sub ? gap : 0; m.para = para;
+    m.gap = sub && !inter ? gap : 0; m.para = para; m.inter = inter;
     return m;
 }
 
@@ -2319,8 +2755,10 @@ function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justif
     m.laid.forEach((b, k) => {
         if (only !== undefined && only !== k) return;
         g.font = font(b.fs, b.small);
+        const st = { b: false, h: false, u: false, c: false };
         b.lines.forEach((l, j) => {
             if (l === '') { y += b.lh * m.para; return; }
+            if (MK_RE.test(l) || st.b || st.h || st.u || st.c) { y = drawStyledLine(g, l, st, b, { x, y, w, align, color, subColor, font, onLine }); return; }
             const last = j === b.lines.length - 1 || b.lines[j + 1] === '';
             const lw = g.measureText(l).width;
             const lx = align === 'center' ? x + (w - lw) / 2 : align === 'right' ? x + w - lw : x;
@@ -2340,9 +2778,39 @@ function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justif
             } else g.fillText(l, lx, base);
             y += b.lh;
         });
-        if (m.gap && k === 0) { divider?.(y + m.gap / 2); y += m.gap; }
+        if (m.inter) { if (m.gaps?.[k]) y += m.gaps[k]; }
+        else if (m.gap && k === 0) { divider?.(y + m.gap / 2); y += m.gap; }
     });
     return y;
+}
+
+/** One line with bold / highlighter / underline / point-colour runs. */
+function drawStyledLine(g, l, st, b, { x, y, w, align, color, subColor, font, onLine }) {
+    const base0 = font(b.fs, b.small), bold = boldOf(base0);
+    const runs = styleRuns(l, st);
+    let lw = 0;
+    for (const r of runs) { g.font = r.b ? bold : base0; r.w = textWidth(g, r.t); lw += r.w; }
+    const lx = align === 'center' ? x + (w - lw) / 2 : align === 'right' ? x + w - lw : x;
+    const base = y + b.lh / 2 + b.fs * 0.36;
+    onLine?.(b, lx, y, lw, base);
+    if (!b.small && LOOK.mark !== 'none') paintMark(g, LOOK.mark, lx, lw, base, b.fs);
+    // marks first (under the letters), then the letters, then the underlines
+    let cx = lx;
+    for (const r of runs) {
+        const tw = r.t.trimEnd(), lead = r.t.length - r.t.trimStart().length;
+        if (r.h && tw.trim()) { g.font = r.b ? bold : base0; const off = lead ? textWidth(g, r.t.slice(0, lead)) : 0; paintMark(g, 'marker', cx + off, textWidth(g, tw.trimStart()), base, b.fs); }
+        cx += r.w;
+    }
+    cx = lx;
+    for (const r of runs) {
+        g.font = r.b ? bold : base0;
+        g.fillStyle = r.c ? (LOOK.accent || color) : b.small ? subColor : color;
+        g.fillText(r.t, cx, base);
+        if (r.u && r.t.trim()) { const lead = r.t.length - r.t.trimStart().length; const off = lead ? textWidth(g, r.t.slice(0, lead)) : 0; paintMark(g, 'under', cx + off, textWidth(g, r.t.trim()), base, b.fs); }
+        cx += r.w;
+    }
+    g.font = base0;
+    return y + b.lh;
 }
 
 function coverImage(g, img, x, y, w, h) {
@@ -2738,11 +3206,13 @@ function cardChat(g, W, H, I, t, A) {
     const font = (fs) => `${fs}px ${I.read}`;
     const pillH = I.show.chapter && I.chapter ? 52 : 0;
     const areaTop = TB + 50, areaBottom = H - IB - 50;
-    const avail = areaBottom - areaTop - (pillH ? pillH + 44 : 0) - pad * 2 * (I.trans ? 2 : 1) - (I.trans ? 18 : 0) - 20;
+    const nb = quoteBlocks(String(I.text || '').trim(), String(I.trans || '').trim(), I.transFirst).length;
+    const avail = areaBottom - areaTop - (pillH ? pillH + 44 : 0) - pad * 2 * nb - (nb - 1) * 18 - 20;
     const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: bubbleMax - pad * 2, avail, max: 50, min: 22, lh: 1.55, subScale: 0.86, gap: 0 });
     const sizes = m.laid.map(b => {
         g.font = font(b.fs);
-        const w = Math.max(...b.lines.map(l => (l ? g.measureText(l).width : 0)), 40);
+        const st = { b: false, h: false, u: false, c: false };
+        const w = Math.max(...b.lines.map(l => (l ? styledWidth(g, l, { ...st }) + (advanceStyle(l, st), 0) : 0)), 40);
         return { w: Math.min(bubbleMax, w + pad * 2), h: b.h + pad * 2 - (b.lh - b.fs * 1.25) };
     });
     const groupH = sizes.reduce((a, s) => a + s.h, 0) + (sizes.length - 1) * 16;
@@ -2759,7 +3229,7 @@ function cardChat(g, W, H, I, t, A) {
     let by = y;
     m.laid.forEach((b, k) => {
         const s = sizes[k];
-        g.fillStyle = k === 0 ? t.bubble : t.tr;
+        g.fillStyle = b.small ? t.tr : t.bubble;
         roundPath(g, bx, by, s.w, s.h, k === 0 ? [8, 34, 34, 34] : 34); g.fill();
         drawLaid(g, { ...m, laid: [b], gap: 0 }, { x: bx + pad, y: by + pad - (b.lh - b.fs * 1.25) / 2, w: s.w - pad * 2, color: t.fg, subColor: t.sub, font });
         if (k === m.laid.length - 1 && I.time) {
@@ -2809,8 +3279,21 @@ const CARD_MARKS = { auto: '디자인대로', none: '없음', marker: '형광펜
 const CARD_TEXES = { none: '없음', paper: '종이결', grid: '모눈', lines: '줄노트', dots: '도트', glow: '빛 번짐' };
 
 /** Options of the card being drawn right now (set by drawCardAt; read by fitQuote, drawLaid and bgTex). */
-const LOOK = { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, rnd: Math.random };
-function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, rnd: seeded(5) }); }
+const LOOK = { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, rnd: Math.random };
+/** The colour for [[포인트 색]] words: the design's own accent, kept readable on its background. */
+function accentOf(t) {
+    let c = t.mark || t.stamp || t.margin || t.moon || (t.dark ? '#ffcf7a' : '#d9622b');
+    if (!/^#[0-9a-f]{6}$/i.test(c)) return t.dark ? '#ffcf7a' : '#d9622b';
+    const surf = t.bubble || t.card || t.paper || t.note || t.bg || '';
+    const bg = /^#[0-9a-f]{6}$/i.test(surf) ? surf : null;
+    if (bg) {
+        const L1 = lumHex(c), L2 = lumHex(bg);
+        const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+        if (ratio < 2.6) c = L2 > 0.4 ? mixHex(c, '#000000', 0.45) : mixHex(c, '#ffffff', 0.5);
+    }
+    return c;
+}
+function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, accent: '', rnd: seeded(5) }); }
 
 function cardStyleOf(s) {
     const st = { ...CARD_STYLE_DEFAULT, ...(s.cardStyle && typeof s.cardStyle === 'object' ? s.cardStyle : {}) };
@@ -2877,7 +3360,7 @@ function cardFontFamily(key) {
 function ensureCardFont(key, then) {
     if (!key?.startsWith?.('page:') || !document.fonts?.load) return;
     const fam = key.slice(5).replace(/["\\]/g, '');
-    document.fonts.load(`40px "${fam}"`, '여우 Aa').then(() => then?.()).catch(() => { });
+    document.fonts.load(`40px "${fam}"`, '여우 Aa').then(() => { clearTextCaches(); then?.(); }).catch(() => { });
 }
 
 // ---- colours
@@ -2917,6 +3400,11 @@ function customTint(key, base, c) {
         case 'subtitle': Object.assign(t, { veil: hexRgb(bg).join(','), fg: c.fg || '#ffffff', tr: acc, sub: '#d6d6d6' }); break;
         case 'chat': Object.assign(t, { bar: shadeHex(bg, dark ? 0.06 : -0.05), bubble: dark ? mixHex(bg, '#ffffff', 0.12) : '#ffffff', me: acc, pill: dark ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.08)', tr: dark ? mixHex(bg, '#ffffff', 0.06) : mixHex(bg, '#ffffff', 0.7), fg: c.fg || (dark ? '#f4f1ea' : '#1b1f24') }); break;
         case 'poster': if (lumHex(acc) > 0.6 === lumHex(bg) > 0.6) t.mark = dark ? '#ffffff' : fg; break;
+        case 'manuscript': Object.assign(t, { paper: bg, bg: deeper, grid: acc, darkBg: dark }); break;
+        case 'typewriter': Object.assign(t, { paper: bg, bg: shadeHex(bg, -0.55), darkBg: true, line: mixHex(fg, bg, 0.75), clip: '#b9bcc2' }); break;
+        case 'music': Object.assign(t, { g: [mixHex(bg, acc, 0.35), shadeHex(bg, -0.35), shadeHex(bg, -0.7)], dark: true }); break;
+        case 'night': Object.assign(t, { g: [shadeHex(bg, -0.6), shadeHex(bg, -0.3), bg, mixHex(bg, acc, 0.5)], fg: c.fg || '#ffffff', sub: mixHex(c.fg || '#ffffff', bg, 0.3), moon: acc, hill: shadeHex(bg, -0.7), dark: true }); break;
+        case 'sns': Object.assign(t, { card: dark ? mixHex(bg, '#ffffff', 0.08) : '#ffffff', bg: deeper, darkBg: dark, bloom: acc, dark }); break;
     }
     return t;
 }
@@ -3043,7 +3531,7 @@ function cardMagazine(g, W, H, I, t, A) {
     const font = (fs, small) => `${small ? 400 : 700} ${fs}px ${I.read}`;
     const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: tw, avail: bottom - top, max: 74, min: 26, lh: 1.52, subScale: 0.6, gap: 50 });
     const y0 = top + Math.max(0, bottom - top - m.total) * 0.38;
-    g.fillStyle = t.mark; g.fillRect(M, y0 + 8, 9, Math.max(40, (m.laid[0]?.h || m.total) - 16));
+    g.fillStyle = t.mark; g.fillRect(M, y0 + 8, 9, Math.max(40, (m.inter ? m.total : m.laid[0]?.h || m.total) - 16));
     drawLaid(g, m, { x: tx, y: y0, w: tw, color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.line; g.fillRect(tx, dy - 1, tw * 0.3, 2); } });
     const fy = H - M;
     g.fillStyle = t.fg; g.fillRect(M, fy - 98, maxW, 2);
@@ -3378,7 +3866,375 @@ function cardLock(g, W, H, I, t, A) {
     if (I.show.page && I.page) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `500 22px ${ui}`; const p = `p. ${I.page}`; g.fillText(p, (W - g.measureText(p).width) / 2, by + 8); }
 }
 
-const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, magazine: cardMagazine, cover: cardCover, letter: cardLetter, diary: cardDiary, polaroid: cardPolaroid, memo: cardMemo, ticket: cardTicket, receipt: cardReceipt, glass: cardGlass, lock: cardLock, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster };
+// ---- v1.21 designs: 원고지 · 타자기 · 신문 · 밤하늘 · SNS 게시물
+
+function cardManuscript(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const PX = 64, PY = 70, PW = W - PX * 2, PH = H - PY * 2;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 30; g.shadowOffsetY = 10;
+    g.fillStyle = t.paper; g.fillRect(PX, PY, PW, PH); g.restore();
+    bgTex(g, PX, PY, PW, PH, false);
+    const ui = I.ui;
+    g.textBaseline = 'alphabetic';
+    const head = [I.title, I.show.chapter && I.chapter].filter(Boolean).join('  ·  ');
+    if (head) { g.fillStyle = t.sub; g.font = `600 24px ${ui}`; g.fillText(fitText(g, head, PW - 260), PX + 50, PY + 62); }
+    const foot = (I.show.who && I.who) || (I.show.page && I.page) || I.show.fox;
+    const gx = PX + 50, gw = PW - 100;
+    const top = PY + (head ? 96 : 60), bottom = PY + PH - (foot ? 96 : 50);
+    // the translation sits under the grid in plain small letters
+    const tr = stripMarks(I.trans).trim();
+    const trFont = (fs) => `400 ${fs}px ${I.read}`;
+    let trLines = [], trFs = 26, trH = 0;
+    if (tr) {
+        for (trFs = 28; trFs >= 18; trFs -= 2) {
+            g.font = trFont(trFs);
+            trLines = wrapLines(g, tr, gw);
+            trH = trLines.reduce((a, l) => a + (l === '' ? trFs * 0.8 : trFs * 1.55), 0) + 40;
+            if (trH <= (bottom - top) * 0.42) break;
+        }
+        if (trH > (bottom - top) * 0.42) { trH = Math.floor((bottom - top) * 0.42); }
+    }
+    const room = bottom - top - trH;
+    // one letter per square; a space takes a square; every paragraph starts one square in
+    const chars = (txt) => [...txt.replace(/\r/g, '').replace(/[ \t]+/g, ' ')];
+    const text = stripMarks(I.text).trim();
+    const paras = text.split(/\n/).map(p => p.trim());
+    const layout = (cols) => {
+        const rows = [];
+        for (const p of paras) {
+            if (!p) { if (rows.length && rows[rows.length - 1].length) rows.push([]); continue; }
+            let row = [' '];
+            for (const ch of chars(p)) {
+                if (row.length >= cols) { rows.push(row); row = []; if (ch === ' ') continue; }
+                // closing marks never start a row: they hang in the last square
+                if (!row.length && /[.,!?。、」』"'”’)]/.test(ch) && rows.length) { rows[rows.length - 1].push(ch); continue; }
+                row.push(ch);
+            }
+            rows.push(row);
+        }
+        while (rows.length && !rows[rows.length - 1].length) rows.pop();
+        return rows;
+    };
+    let maxC = Math.round(86 * LOOK.scale), minC = 34;
+    let cell = maxC, rows = layout(Math.floor(gw / cell));
+    const rowH = (c) => c * 1.3 * LOOK.lh;
+    const fits = (c) => { const r = layout(Math.floor(gw / c)); return { r, ok: r.length * rowH(c) <= room }; };
+    if (!fits(maxC).ok) {
+        let lo = minC, hi = maxC;
+        if (fits(minC).ok) { while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid).ok) lo = mid; else hi = mid; } cell = lo; }
+        else cell = minC;
+        rows = layout(Math.floor(gw / cell));
+    } else rows = fits(maxC).r;
+    const cols = Math.floor(gw / cell), RH = rowH(cell);
+    const maxRows = Math.max(1, Math.floor(room / RH));
+    FIT.fs = Math.round(cell * 0.62); FIT.max = Math.round(maxC * 0.62); FIT.cut = rows.length > maxRows;
+    if (FIT.cut) { rows = rows.slice(0, maxRows); const last = rows[rows.length - 1]; if (last.length) last[last.length - 1] = '…'; }
+    // the grid: every row of squares, as far down as the paper goes
+    const gridW = cols * cell, x0 = gx + (gw - gridW) / 2;
+    const allRows = Math.max(rows.length, Math.floor((bottom - top - trH) / RH));
+    g.strokeStyle = t.grid; g.lineWidth = 1.3;
+    // the heavier outer frame of real manuscript paper
+    g.save(); g.lineWidth = 3; g.strokeRect(x0 - 10, top + (RH - cell) / 2 - 10, gridW + 20, (allRows - 1) * RH + cell + 20); g.restore();
+    for (let r = 0; r < allRows; r++) {
+        const y = top + r * RH + (RH - cell) / 2;
+        g.strokeRect(x0, y, gridW, cell);
+        for (let k = 1; k < cols; k++) { g.beginPath(); g.moveTo(x0 + k * cell, y); g.lineTo(x0 + k * cell, y + cell); g.stroke(); }
+    }
+    const fs = Math.round(cell * 0.62);
+    g.font = `500 ${fs}px ${I.read}`;
+    g.fillStyle = t.fg;
+    const plain = CanvasRenderingContext2D.prototype.fillText;
+    const words = g.__stbsWords || [];
+    rows.forEach((row, r) => {
+        const y = top + r * RH + (RH - cell) / 2;
+        row.forEach((ch, k) => {
+            if (ch === ' ') return;
+            const w = g.measureText(ch).width;
+            const hang = k >= cols;           // a hanging mark goes in the corner of the last square
+            const cx = hang ? x0 + cols * cell - cell * 0.18 : x0 + k * cell + (cell - w) / 2;
+            const cy = /[.,。、]/.test(ch) ? y + cell * 0.42 : y + cell / 2 + fs * 0.36;
+            plain.call(g, ch, /[.,。、]/.test(ch) ? x0 + Math.min(k, cols - 1) * cell + cell * 0.12 : cx, cy);
+        });
+        // names under tape, square by square
+        if (words.length) {
+            const str = row.join('');
+            for (const [a, b] of maskRanges(str, words)) {
+                const ax = x0 + Math.min(a, cols - 1) * cell, bx = x0 + Math.min(b, cols) * cell;
+                drawTape(g, ax + cell * 0.08, y + cell * 0.12, bx - ax - cell * 0.16, cell * 0.76, Math.round(ax * 7 + y * 13), g.__stbsTape || MASK_TAPES[0]);
+            }
+        }
+    });
+    if (tr) {
+        let y = top + allRows * RH + 30;
+        const tm = { laid: [{ lines: trLines, fs: trFs, lh: trFs * 1.55, h: trH, small: true }], gap: 0, para: 0.5 };
+        let h = 0; const keep = [];
+        for (const l of trLines) { const x = l === '' ? trFs * 0.8 : trFs * 1.55; if (y + h + x > bottom) break; keep.push(l); h += x; }
+        tm.laid[0].lines = keep;
+        drawLaid(g, tm, { x: gx, y, w: gw, color: t.fg, subColor: t.sub, font: (f) => trFont(f) });
+    }
+    if (foot) {
+        const fy = PY + PH - 42;
+        if (I.show.who && I.who) { g.fillStyle = t.fg; g.font = `600 28px ${ui}`; g.fillText(fitText(g, I.who, PW * 0.5), PX + 50, fy); }
+        let rx = PX + PW - 50;
+        if (I.show.fox) { foxStamp(g, rx - 24, fy - 10, 24, t.grid); rx -= 70; }
+        if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `24px ${ui}`; const p = `${I.page}쪽`; g.fillText(p, rx - g.measureText(p).width, fy); }
+    }
+    // the little label printed on manuscript paper
+    g.fillStyle = t.grid; g.font = `500 20px ${ui}`;
+    const lab = '200자 원고지';
+    g.fillText(lab, PX + PW - 50 - g.measureText(lab).width, PY + 40);
+}
+
+function cardTypewriter(g, W, H, I, t, A) {
+    // a walnut desk, a sheet of typed paper held by a clip
+    const desk = g.createLinearGradient(0, 0, W, H);
+    desk.addColorStop(0, t.bg); desk.addColorStop(1, shadeHex(t.bg, -0.25));
+    g.fillStyle = desk; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const r = seeded(I.seed + 3);
+    const PX = 96, PY = 92, PW = W - PX * 2, PH = H - PY * 2;
+    g.save(); g.translate(W / 2, H / 2); g.rotate(-0.008 + (r() - 0.5) * 0.006); g.translate(-W / 2, -H / 2);
+    g.save(); g.shadowColor = 'rgba(0,0,0,.32)'; g.shadowBlur = 40; g.shadowOffsetY = 18;
+    g.fillStyle = t.paper; g.fillRect(PX, PY, PW, PH); g.restore();
+    // paper: a soft warm edge and faint fibres
+    const edge = g.createRadialGradient(W / 2, H / 2, Math.min(PW, PH) * 0.35, W / 2, H / 2, Math.max(PW, PH) * 0.75);
+    edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(120,90,40,.10)');
+    g.fillStyle = edge; g.fillRect(PX, PY, PW, PH);
+    bgTex(g, PX, PY, PW, PH, false);
+    g.fillStyle = 'rgba(120,90,40,.05)';
+    for (let k = 0; k < 260; k++) g.fillRect(PX + r() * PW, PY + r() * PH, 1 + r() * 14, 1);
+    // a paper clip over the top edge
+    const cx0 = PX + 80, cy0 = PY - 26;
+    g.save(); g.lineWidth = 5; g.strokeStyle = t.clip; g.lineCap = 'round';
+    roundPath(g, cx0, cy0, 34, 104, 17); g.stroke();
+    roundPath(g, cx0 + 8, cy0 + 12, 18, 70, 9); g.stroke();
+    g.restore();
+    const mono = `"Courier Prime", "Courier New", Courier, "Nanum Gothic Coding", "D2Coding", monospace`;
+    const ui = I.ui;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${mono}, ${I.read}`;
+    const IN = 92, maxW = PW - IN * 2;
+    g.textBaseline = 'alphabetic';
+    const d = new Date(I.date || Date.now());
+    const stamp = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    g.fillStyle = t.sub; g.font = `400 24px ${mono}, ${ui}`;
+    g.fillText(stamp, PX + PW - IN - g.measureText(stamp).width, PY + 104);
+    const head = [I.title, I.show.chapter && I.chapter].filter(Boolean).join('  /  ');
+    if (head) { g.fillStyle = t.mark; g.font = `700 25px ${mono}, ${ui}`; g.fillText(fitText(g, head, maxW * 0.62), PX + IN, PY + 104); }
+    // a typed rule of dashes
+    g.fillStyle = t.line; g.font = `400 24px ${mono}`;
+    let dash = ''; while (g.measureText(dash + '- ').width < maxW) dash += '- ';
+    g.fillText(dash, PX + IN, PY + 140);
+    const whoH = I.show.who && I.who ? 96 : 0;
+    const top = PY + 190, bottom = PY + PH - 120 - whoH;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 48, min: 20, lh: 1.75, subScale: 0.72, gap: 54 });
+    // keys never strike quite the same: each line a touch lighter or darker, a hair off the line
+    const y = drawLaid(g, m, { x: PX + IN, y: top, w: maxW, color: t.fg, subColor: t.sub, font,
+        onLine: () => { g.globalAlpha = 0.84 + r() * 0.16; },
+        divider: (dy) => { g.globalAlpha = 1; g.fillStyle = t.sub; g.font = `400 24px ${mono}`; g.fillText('* * *', PX + IN, dy + 8); } });
+    g.globalAlpha = 1;
+    if (whoH) { g.fillStyle = t.mark; g.font = `700 28px ${mono}, ${ui}`; const s = fitText(g, `— ${I.who}`, maxW); g.fillText(s, PX + PW - IN - g.measureText(s).width, Math.min(PY + PH - 124, y + 70)); }
+    const fy = PY + PH - 60;
+    if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `400 22px ${mono}, ${ui}`; const p = `- ${I.page} -`; g.fillText(p, PX + (PW - g.measureText(p).width) / 2, fy); }
+    if (I.show.fox) foxStamp(g, PX + PW - IN - 20, fy - 8, 22, t.mark);
+    g.restore();
+}
+
+/** Lyrics view of a music player: the quote is the song, the speaker the singer. */
+function cardMusic(g, W, H, I, t, A) {
+    const cs = t.g;
+    const bg = g.createLinearGradient(0, 0, W * 0.4, H);
+    cs.forEach((c, k) => bg.addColorStop(k / (cs.length - 1), c));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // the album art, blurred into the background (drawn tiny, then stretched: a blur that works everywhere)
+    const art = I.show.avatar && A.thumb;
+    if (art) {
+        const tiny = document.createElement('canvas'); tiny.width = 10; tiny.height = 14;
+        const tg = tiny.getContext('2d'); coverImage(tg, A.thumb, 0, 0, 10, 14);
+        g.save(); g.globalAlpha = 0.55; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(tiny, -60, -60, W + 120, H + 120); g.restore();
+    }
+    const veil = g.createLinearGradient(0, 0, 0, H);
+    veil.addColorStop(0, 'rgba(0,0,0,.18)'); veil.addColorStop(0.55, 'rgba(0,0,0,.28)'); veil.addColorStop(1, 'rgba(0,0,0,.5)');
+    g.fillStyle = veil; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, true);
+    const r = seeded(I.seed + 21);
+    const M = 92, ui = I.ui, maxW = W - M * 2;
+    g.textBaseline = 'alphabetic';
+    // now playing: small cover, song and singer
+    const S = 132, ay = 96;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 24; g.shadowOffsetY = 10;
+    g.fillStyle = cs[1] || cs[0]; roundPath(g, M, ay, S, S, 18); g.fill(); g.restore();
+    g.save(); roundPath(g, M, ay, S, S, 18); g.clip();
+    if (art) coverImage(g, A.thumb, M, ay, S, S);
+    else { const gg = g.createLinearGradient(M, ay, M + S, ay + S); gg.addColorStop(0, cs[0]); gg.addColorStop(1, cs[cs.length - 1]); g.fillStyle = gg; g.fillRect(M, ay, S, S); if (I.show.fox) foxStamp(g, M + S / 2, ay + S / 2, 40); }
+    g.restore();
+    const song = (I.show.who && I.who) || I.title || '오늘의 한 문장';
+    const singer = [I.title && song !== I.title ? I.title : '', I.show.chapter && I.chapter].filter(Boolean).join(' · ') || '책 먹는 여우';
+    const tx = M + S + 32, tw = W - M - tx - 60;
+    g.fillStyle = '#ffffff'; g.font = `700 38px ${ui}`; g.fillText(fitText(g, song, tw), tx, ay + 58);
+    g.fillStyle = 'rgba(255,255,255,.68)'; g.font = `500 27px ${ui}`; g.fillText(fitText(g, singer, tw), tx, ay + 100);
+    g.fillStyle = 'rgba(255,255,255,.85)'; heartPath(g, W - M - 18, ay + 48, 15);
+    // lyrics
+    const footH = 230;
+    const top = ay + S + 90, bottom = H - footH - 40;
+    const font = (fs, small) => `${small ? 500 : 700} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 62, min: 24, lh: 1.5, subScale: 0.7, gap: 44 });
+    let y = top + Math.max(0, (bottom - top - m.total) * 0.35);
+    drawLaid(g, m, { x: M, y, w: maxW, color: '#ffffff', subColor: 'rgba(255,255,255,.62)', font });
+    // progress and buttons
+    const py = H - footH + 40, pct = 0.28 + r() * 0.4;
+    g.fillStyle = 'rgba(255,255,255,.25)'; roundPath(g, M, py, maxW, 7, 4); g.fill();
+    g.fillStyle = '#ffffff'; roundPath(g, M, py, maxW * pct, 7, 4); g.fill();
+    g.beginPath(); g.arc(M + maxW * pct, py + 3.5, 11, 0, Math.PI * 2); g.fill();
+    const total = 150 + Math.floor(r() * 120), now = Math.floor(total * pct);
+    const mmss = (v) => `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+    g.fillStyle = 'rgba(255,255,255,.62)'; g.font = `500 22px ${ui}`;
+    g.fillText(mmss(now), M, py + 44);
+    const rest = `-${mmss(total - now)}`; g.fillText(rest, W - M - g.measureText(rest).width, py + 44);
+    const by = py + 120, cx = W / 2;
+    g.fillStyle = '#ffffff';
+    // ⏮ ⏸ ⏭
+    const tri = (x, y, s, dir) => { g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + dir * s * 1.2, y); g.lineTo(x, y + s); g.closePath(); g.fill(); };
+    tri(cx - 170, by, 18, -1); tri(cx - 150, by, 18, -1); g.fillRect(cx - 196, by - 18, 5, 36);
+    tri(cx + 170, by, 18, 1); tri(cx + 150, by, 18, 1); g.fillRect(cx + 191, by - 18, 5, 36);
+    g.beginPath(); g.arc(cx, by, 46, 0, Math.PI * 2); g.fill();
+    g.fillStyle = cs[1] || '#333'; roundPath(g, cx - 15, by - 18, 10, 36, 3); g.fill(); roundPath(g, cx + 5, by - 18, 10, 36, 3); g.fill();
+    if (I.show.page && I.page) { g.fillStyle = 'rgba(255,255,255,.5)'; g.font = `500 20px ${ui}`; g.fillText(`p. ${I.page}`, M, H - 44); }
+    if (I.show.fox && art) foxStamp(g, W - M + 10, H - 54, 20);
+}
+
+function cardNight(g, W, H, I, t, A) {
+    const cs = t.g;
+    const sky = g.createLinearGradient(0, 0, 0, H);
+    cs.forEach((c, k) => sky.addColorStop(k / (cs.length - 1), c));
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const r = seeded(I.seed + 9);
+    // a faint band of the milky way, then stars of many sizes
+    g.save(); g.translate(W / 2, H * 0.4); g.rotate(-0.5);
+    for (let k = 0; k < 14; k++) {
+        const x = (r() - 0.5) * W * 1.6, y = (r() - 0.5) * 120, R = 120 + r() * 220;
+        const rg = g.createRadialGradient(x, y, 0, x, y, R);
+        rg.addColorStop(0, 'rgba(255,255,255,.06)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg; g.fillRect(x - R, y - R, R * 2, R * 2);
+    }
+    g.restore();
+    const starN = Math.round(W * H / 9000);
+    for (let k = 0; k < starN; k++) {
+        const x = r() * W, y = r() * H * 0.86, s = Math.pow(r(), 3);
+        g.fillStyle = `rgba(255,255,255,${0.25 + s * 0.7})`;
+        g.beginPath(); g.arc(x, y, 0.7 + s * 2.2, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,.9)';
+    for (let k = 0; k < 5; k++) sparkle(g, r() * W, r() * H * 0.6, 7 + r() * 7);
+    // the crescent: cut on its own small canvas, so the sky shows through the dark part
+    const mx = W - 200, my = 210, mr = 58;
+    const glow = g.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 3.4);
+    glow.addColorStop(0, rgba(t.moon, 0.28)); glow.addColorStop(1, rgba(t.moon, 0));
+    g.fillStyle = glow; g.fillRect(mx - mr * 3.4, my - mr * 3.4, mr * 6.8, mr * 6.8);
+    const mc = document.createElement('canvas'); mc.width = mc.height = Math.ceil(mr * 2 + 4);
+    const mg = mc.getContext('2d');
+    mg.fillStyle = t.moon; mg.beginPath(); mg.arc(mr + 2, mr + 2, mr, 0, Math.PI * 2); mg.fill();
+    mg.globalCompositeOperation = 'destination-out';
+    mg.beginPath(); mg.arc(mr + 2 + mr * 0.46, mr + 2 - mr * 0.2, mr * 0.88, 0, Math.PI * 2); mg.fill();
+    g.drawImage(mc, mx - mr - 2, my - mr - 2);
+    // layered hills, the far one lighter
+    const hill = (base, amp, col, ph) => {
+        g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+        for (let x = 0; x <= W; x += 12) g.lineTo(x, base + Math.sin(x / 210 + ph) * amp + Math.sin(x / 77 + ph * 2) * amp * 0.25);
+        g.lineTo(W, H); g.closePath(); g.fill();
+    };
+    hill(H - 150, 26, rgba(t.hill, 0.55), I.seed % 7);
+    hill(H - 96, 18, t.hill, (I.seed % 5) + 2);
+    bgTex(g, 0, 0, W, H, true);
+    const ui = I.ui, M = 112, maxW = W - M * 2;
+    g.textBaseline = 'alphabetic';
+    if (I.title) { g.fillStyle = t.sub; g.font = `600 22px ${ui}`; if ('letterSpacing' in g) g.letterSpacing = '6px'; g.fillText(fitText(g, I.title, maxW - 280), M, 150); if ('letterSpacing' in g) g.letterSpacing = '0px'; }
+    if (I.show.chapter && I.chapter) { g.fillStyle = t.sub; g.font = `22px ${ui}`; g.fillText(fitText(g, I.chapter, maxW - 280), M, 188); }
+    const whoH = I.show.who && I.who ? 90 : 0;
+    const top = 330, bottom = H - 210 - whoH;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 56, min: 22, lh: 1.72, subScale: 0.7, gap: 56 });
+    let y = top + Math.max(0, (bottom - top - m.total) * 0.42);
+    g.save(); g.shadowColor = 'rgba(0,0,20,.45)'; g.shadowBlur = 16;
+    y = drawLaid(g, m, { x: M, y, w: maxW, align: 'center', color: t.fg, subColor: t.sub, font,
+        divider: (dy) => { g.fillStyle = t.moon; sparkle(g, W / 2, dy, 10); g.fillRect(W / 2 - 70, dy - 0.75, 44, 1.5); g.fillRect(W / 2 + 26, dy - 0.75, 44, 1.5); } });
+    g.restore();
+    if (whoH) { g.fillStyle = t.moon; g.font = `600 28px ${ui}`; if ('letterSpacing' in g) g.letterSpacing = '2px'; const s = fitText(g, I.who, maxW); g.fillText(s, (W - g.measureText(s).width) / 2, y + 64); if ('letterSpacing' in g) g.letterSpacing = '0px'; }
+    if (I.show.page && I.page) { g.fillStyle = 'rgba(255,255,255,.6)'; g.font = `22px ${ui}`; g.fillText(`p. ${I.page}`, M, H - 46); }
+    if (I.show.fox) foxStamp(g, W - M + 30, H - 56, 22);
+}
+
+/** A tidy social post: avatar and name, the words, the time, a row of quiet icons. */
+function cardSns(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    // two soft colour blooms behind the card
+    for (const [px, py, c] of [[0.1, 0.12, t.mark], [0.95, 0.9, t.bloom || t.mark]]) {
+        const R = Math.max(W, H) * 0.55, rg = g.createRadialGradient(px * W, py * H, 0, px * W, py * H, R);
+        rg.addColorStop(0, rgba(c, t.dark ? 0.22 : 0.16)); rg.addColorStop(1, rgba(c, 0));
+        g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    }
+    bgTex(g, 0, 0, W, H, !!t.dark);
+    const r = seeded(I.seed + 13);
+    const ui = I.ui, PX = 64, PW = W - PX * 2, IN = 60, maxW = PW - IN * 2;
+    const name = (I.show.who && I.who) || I.title || '책 먹는 여우';
+    const handle = '@' + (String(name).replace(/\s+/g, '_').toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 15) || 'bookfox');
+    const headH = 170, chap = I.show.chapter && I.chapter, tagH = chap ? 60 : 0, metaH = 70, actH = 110;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: H - 140 - headH - tagH - metaH - actH - 30, max: 52, min: 22, lh: 1.6, subScale: 0.8, gap: 36 });
+    const PH = Math.min(H - 120, headH + m.total + tagH + metaH + actH + 30);
+    const PY = Math.round((H - PH) / 2);
+    g.save(); g.shadowColor = t.dark ? 'rgba(0,0,0,.5)' : 'rgba(40,50,70,.14)'; g.shadowBlur = 50; g.shadowOffsetY = 18;
+    g.fillStyle = t.card; roundPath(g, PX, PY, PW, PH, 40); g.fill(); g.restore();
+    if (!t.dark) { g.strokeStyle = 'rgba(0,0,0,.05)'; g.lineWidth = 1.5; roundPath(g, PX, PY, PW, PH, 40); g.stroke(); }
+    g.textBaseline = 'alphabetic';
+    const d = 92, ax = PX + IN, ay = PY + 56;
+    g.save(); g.beginPath(); g.arc(ax + d / 2, ay + d / 2, d / 2, 0, Math.PI * 2); g.clip();
+    if (I.show.avatar && A.thumb) coverImage(g, A.thumb, ax, ay, d, d);
+    else { const gg = g.createLinearGradient(ax, ay, ax + d, ay + d); gg.addColorStop(0, t.mark); gg.addColorStop(1, t.bloom || t.mark); g.fillStyle = gg; g.fillRect(ax, ay, d, d); if (foxImage?.complete && foxImage.naturalWidth) g.drawImage(foxImage, ax + 14, ay + 14, d - 28, d - 28); }
+    g.restore();
+    const nx = ax + d + 26;
+    g.fillStyle = t.fg; g.font = `800 32px ${ui}`;
+    const ns = fitText(g, name, PX + PW - IN - nx - 110);
+    g.fillText(ns, nx, ay + 40);
+    // verified badge: a scalloped seal with a check
+    const bx = nx + g.measureText(ns).width + 22, by = ay + 29;
+    g.fillStyle = t.mark; g.beginPath();
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, rr = k % 2 ? 12 : 14.5; g.lineTo(bx + Math.cos(a) * rr, by + Math.sin(a) * rr); }
+    g.closePath(); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(bx - 5.5, by + 0.5); g.lineTo(bx - 1.5, by + 4.5); g.lineTo(bx + 6, by - 4); g.stroke();
+    g.fillStyle = t.sub; g.font = `500 26px ${ui}`;
+    const ago = `${1 + Math.floor(r() * 11)}시간`;
+    g.fillText(fitText(g, `${handle} · ${ago}`, PX + PW - IN - nx - 40), nx, ay + 78);
+    g.fillStyle = t.sub; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(PX + PW - IN - 4 - k * 12, ay + 30, 3.2, 0, Math.PI * 2); g.fill(); }
+    let y = PY + headH;
+    y = drawLaid(g, m, { x: PX + IN, y, w: maxW, color: t.fg, subColor: t.sub, font, divider: (dy) => { g.fillStyle = t.line; g.fillRect(PX + IN, dy - 1, 56, 2); } });
+    if (chap) { g.fillStyle = t.mark; g.font = `600 26px ${ui}`; g.fillText(fitText(g, `#${String(I.chapter).replace(/\s+/g, '_')}`, maxW), PX + IN, y + 44); y += tagH; }
+    const dt = new Date(I.date || Date.now());
+    const meta = `${I.time ? `${I.time} · ` : ''}${dt.getFullYear()}년 ${dt.getMonth() + 1}월 ${dt.getDate()}일${I.show.page && I.page ? ` · ${I.page}쪽` : ''}`;
+    g.fillStyle = t.sub; g.font = `500 24px ${ui}`; g.fillText(fitText(g, meta, maxW), PX + IN, y + 48);
+    y += metaH;
+    g.fillStyle = t.line; g.fillRect(PX + IN, y, maxW, 2);
+    const fmt = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, '')}만` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}천` : String(n));
+    const counts = [12 + Math.floor(r() * 300), 200 + Math.floor(r() * 4000), 1500 + Math.floor(r() * 40000), 80 + Math.floor(r() * 3000)];
+    const iy = y + 62, cw = maxW / 4;
+    const ink = t.sub, like = '#f0466e';
+    g.lineWidth = 2.8; g.lineCap = 'round'; g.lineJoin = 'round';
+    counts.forEach((v, i) => {
+        const sx = PX + IN + i * cw, cy = iy - 10;
+        g.strokeStyle = i === 2 ? like : ink; g.fillStyle = i === 2 ? like : ink;
+        if (i === 0) { roundPath(g, sx, cy - 13, 30, 23, 10); g.stroke(); g.beginPath(); g.moveTo(sx + 8, cy + 10); g.lineTo(sx + 4, cy + 17); g.lineTo(sx + 14, cy + 10); g.stroke(); }
+        else if (i === 1) { g.beginPath(); g.moveTo(sx + 2, cy + 2); g.lineTo(sx + 2, cy - 8); g.lineTo(sx + 24, cy - 8); g.stroke(); g.beginPath(); g.moveTo(sx + 19, cy - 13); g.lineTo(sx + 24, cy - 8); g.lineTo(sx + 19, cy - 3); g.stroke();
+            g.beginPath(); g.moveTo(sx + 30, cy - 2); g.lineTo(sx + 30, cy + 8); g.lineTo(sx + 8, cy + 8); g.stroke(); g.beginPath(); g.moveTo(sx + 13, cy + 3); g.lineTo(sx + 8, cy + 8); g.lineTo(sx + 13, cy + 13); g.stroke(); }
+        else if (i === 2) heartPath(g, sx + 15, cy, 15);
+        else { g.beginPath(); g.moveTo(sx + 5, cy - 14); g.lineTo(sx + 25, cy - 14); g.lineTo(sx + 25, cy + 15); g.lineTo(sx + 15, cy + 7); g.lineTo(sx + 5, cy + 15); g.closePath(); g.stroke(); }
+        g.font = `600 24px ${ui}`; g.fillStyle = i === 2 ? like : ink;
+        g.fillText(fmt(v), sx + 44, iy);
+    });
+    if (I.show.fox) foxStamp(g, W - 70, H - 64, 22);
+}
+
+const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, magazine: cardMagazine, cover: cardCover, letter: cardLetter, diary: cardDiary, polaroid: cardPolaroid, memo: cardMemo, ticket: cardTicket, receipt: cardReceipt, glass: cardGlass, lock: cardLock, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster, manuscript: cardManuscript, typewriter: cardTypewriter, music: cardMusic, night: cardNight, sns: cardSns };
 
 /** Draw a card. info: text, trans, transFirst, who, chapter, title, page, time, hl, show, commu, seed; assets: thumb/full images. */
 /**
@@ -3386,17 +4242,20 @@ const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinim
  * line fits at a comfortable size (or until AUTO_MAX — phones refuse bigger pictures).
  */
 const AUTO_MIN = 1350, AUTO_MAX = 14400, AUTO_FS = 38;
-function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4:5', assets = {}) {
-    if (ratio !== 'auto') return drawCardAt(canvas, info, layoutKey, tintIdx, CARD_RATIOS[ratio] || 1350, assets);
-    const ok = (h) => { drawCardAt(canvas, info, layoutKey, tintIdx, h, assets); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
-    if (ok(AUTO_MIN)) return;
+function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4:5', assets = {}, scale = 1) {
+    if (ratio !== 'auto') return drawCardAt(canvas, info, layoutKey, tintIdx, CARD_RATIOS[ratio] || 1350, assets, scale);
+    // try heights on a tiny copy (same layout, a few pixels to paint), then draw the real one once
+    const probe = drawCard.probe || (drawCard.probe = document.createElement('canvas'));
+    const ok = (h) => { drawCardAt(probe, info, layoutKey, tintIdx, h, assets, 0.04); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
+    const final = (h) => drawCardAt(canvas, info, layoutKey, tintIdx, h, assets, scale);
+    if (ok(AUTO_MIN)) return final(AUTO_MIN);
     let lo = AUTO_MIN, hi = AUTO_MAX;
-    if (!ok(hi)) return;          // too long even for the tallest card: drawn (cut), FIT.cut tells the editor
+    if (!ok(hi)) return final(hi);          // too long even for the tallest card: drawn (cut), FIT.cut tells the editor
     while (hi - lo > 60) { const mid = Math.round((lo + hi) / 2 / 10) * 10; if (ok(mid)) hi = mid; else lo = mid; }
-    ok(hi);
+    final(hi);
 }
 
-function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}) {
+function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale = 1) {
     if (!CARD_LAYOUTS[layoutKey]) layoutKey = 'underline';
     const L = CARD_LAYOUTS[layoutKey];
     const t = tintOf(layoutKey, tintIdx, info.custom);
@@ -3412,11 +4271,17 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}) {
         hl: t.custom ? t.hl : (info.hl || '#ffe066'),
         fg: t.fg || '#222',
         dark: !!t.dark,
+        inter: info.transMode === 'inter',
+        accent: accentOf(t),
         rnd: seeded((Number(info.seed) || 7) + 11),
     });
-    canvas.width = 1080;
-    canvas.height = height;
+    // a small preview draws the very same card, only scaled down (no full-size drawing to shrink afterwards)
+    canvas.width = Math.round(1080 * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.__stbsW = 1080; canvas.__stbsH = height;
     const g = canvas.getContext('2d');
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    scaleShadows(g, scale);
     armMasks(g);
     const show = { who: true, chapter: true, avatar: true, page: true, fox: true, title: true, ...(info.show || {}) };
     if (t.commu) return drawCommunity(canvas, { ...info, who: show.who ? info.who : '', chapter: show.chapter ? info.chapter : '' }, t);
@@ -3425,8 +4290,21 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}) {
     const I = { ...info, ui: pick ? `${pick}, ${f.uiFont}, sans-serif` : `${f.uiFont}, sans-serif`, read: pick ? `${pick}, ${f.readFont}, sans-serif` : `${f.readFont}, sans-serif` };
     I.show = show;
     if (!show.title) I.title = '';
-    (CARD_DRAW[layoutKey] || cardUnderline)(g, canvas.width, canvas.height, I, t, assets);
-    if (info.series) drawSeriesMark(g, canvas.width, canvas.height, layoutKey, t, info.series.k, info.series.n);
+    (CARD_DRAW[layoutKey] || cardUnderline)(g, 1080, height, I, t, assets);
+    if (info.series) drawSeriesMark(g, 1080, height, layoutKey, t, info.series.k, info.series.n);
+}
+
+/** Shadows ignore the canvas scale: shrink them with it, so a small preview looks like the card. */
+function scaleShadows(g, scale) {
+    g.__stbsScale = scale;
+    if (g.__stbsShadows) return;
+    g.__stbsShadows = true;
+    const P = CanvasRenderingContext2D.prototype;
+    for (const k of ['shadowBlur', 'shadowOffsetX', 'shadowOffsetY']) {
+        const d = Object.getOwnPropertyDescriptor(P, k);
+        if (!d?.set) continue;
+        Object.defineProperty(g, k, { configurable: true, get() { return d.get.call(this) / (this.__stbsScale || 1); }, set(v) { d.set.call(this, v * (this.__stbsScale || 1)); } });
+    }
 }
 
 // ---- pictures for the cards: the speaker's avatar, as SillyTavern shows it
@@ -3516,6 +4394,7 @@ function bindCxTabs(body) {
         body.querySelectorAll('[data-pane]').forEach(p => p.classList.toggle('on', p.dataset.pane === k));
         if (panes) panes.scrollTop = 0;
         s.cardTab = k; saveSettings();
+        body.dispatchEvent(new CustomEvent('stbs-cxtab', { detail: k }));
     };
     body.querySelector('.stbs-cx-tabs')?.addEventListener('click', (e) => {
         const b = e.target.closest('[data-cxtab]');
@@ -3524,6 +4403,40 @@ function bindCxTabs(body) {
     // a tab that does not exist in this editor (e.g. "글" in the many-cards one) → the first tab
     if (!body.querySelector('.stbs-cx-pane.on')) open(body.querySelector('[data-cxtab]')?.dataset.cxtab);
     return open;
+}
+
+/**
+ * The little design previews: drawn straight at their own size, a few per frame (typing and taps
+ * never wait for them), the picked design first, and only while the 디자인 tab is open.
+ */
+function thumbPainter(body, prepare) {
+    let gen = 0, dirty = true, timer = 0;
+    const visible = () => { const p = body.querySelector('[data-pane="design"]'); return !p || p.classList.contains('on'); };
+    const run = () => {
+        clearTimeout(timer);
+        gen++;
+        if (!body.isConnected) return;
+        if (!visible()) { dirty = true; return; }
+        dirty = false;
+        const my = gen;
+        const list = [...body.querySelectorAll('canvas[data-thumb]')];
+        list.sort((a, b) => (b.closest('.active') ? 1 : 0) - (a.closest('.active') ? 1 : 0));
+        const paint = prepare();
+        let k = 0;
+        const step = () => {
+            if (my !== gen || !body.isConnected) return;
+            const t0 = performance.now();
+            while (k < list.length && (k === 0 || performance.now() - t0 < 14)) {
+                try { paint(list[k]); } catch (err) { console.warn('[BookFox] preview', err); }
+                k++;
+            }
+            if (k < list.length) timer = setTimeout(step, 16);
+        };
+        timer = setTimeout(step, 0);
+    };
+    const later = debounce(run, 500);
+    body.addEventListener('stbs-cxtab', (e) => { if (e.detail === 'design' && dirty) run(); });
+    return { now: run, soon: () => { dirty = true; later(); } };
 }
 
 /** Design tiles, colour chips (+ "내 색") and size: the first tab of both card editors. */
@@ -3625,13 +4538,56 @@ function bindLookPane(body, s, redraw) {
     ensureCardFont(st.font, redraw);
 }
 
+/** v1.22 "내 프리셋": a whole card look (design, colour, size, 꾸미기, what to show, tape, translation layout) under a name. */
+const PRESET_MAX = 12;
+function presetsOf(s) {
+    if (!Array.isArray(s.cardPresets)) s.cardPresets = [];
+    s.cardPresets = s.cardPresets.filter(p => p && typeof p === 'object' && CARD_LAYOUTS[p.layout]).slice(0, PRESET_MAX);
+    return s.cardPresets;
+}
+function presetsHtml(s) {
+    const list = presetsOf(s);
+    return `<section class="stbs-cx-sec stbs-presets">
+        <div class="stbs-cx-h stbs-between"><span>내 프리셋 <span class="stbs-dim">${list.length ? '누르면 그대로 적용' : '지금 꾸밈을 이름 붙여 저장해요'}</span></span>
+            <button type="button" class="stbs-chip" data-preset-new><i class="fa-solid fa-plus"></i> 지금 꾸밈 저장</button></div>
+        <div class="stbs-preset-new" hidden><input class="text_pole" maxlength="20" placeholder="프리셋 이름 (예: 새벽 감성)"><button type="button" class="stbs-btn stbs-primary" data-preset-save>저장</button></div>
+        ${list.length ? `<div class="stbs-preset-list">${list.map(p => `<span class="stbs-preset" data-preset="${esc(p.id)}" role="button" tabindex="0"><i class="stbs-preset-sw" style="background:${esc(presetSwatch(p))}"></i><b>${esc(p.name)}</b><small>${esc(CARD_LAYOUTS[p.layout].name)}</small><i class="fa-solid fa-xmark stbs-preset-del" data-preset-del="${esc(p.id)}" title="지우기"></i></span>`).join('')}</div>` : ''}
+    </section>`;
+}
+function presetSwatch(p) {
+    const t = tintOf(p.layout, p.tint, p.custom);
+    const a = t.g ? t.g[0] : t.bg || '#eee', b = t.g ? t.g[t.g.length - 1] : t.paper || t.card || t.note || t.bubble || t.mark || a;
+    return /^#|^rgb/.test(a) && /^#|^rgb/.test(b) ? `linear-gradient(135deg, ${a} 50%, ${b} 50%)` : '#ddd';
+}
+function snapshotPreset(s, layout, name) {
+    return {
+        id: uid(), name: String(name || '').trim().slice(0, 20) || `프리셋 ${presetsOf(s).length + 1}`,
+        layout, tint: s.cardTints[layout] ?? 0, ratio: s.cardRatio,
+        style: { ...cardStyleOf(s) }, custom: { ...cardCustomOf(s) }, show: { ...s.cardShow },
+        tape: s.cardMaskTape || 0, transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', transFirst: !!s.cardTransFirst,
+    };
+}
+function applyPreset(s, p) {
+    s.cardLayout = p.layout;
+    s.cardTints[p.layout] = Number.isInteger(p.tint) ? p.tint : 0;
+    if (CARD_RATIO_KEYS.includes(p.ratio)) s.cardRatio = p.ratio;
+    if (p.style) s.cardStyle = { ...CARD_STYLE_DEFAULT, ...p.style };
+    if (p.custom) s.cardCustom = { ...p.custom };
+    if (p.show) s.cardShow = { ...s.cardShow, ...p.show };
+    if (Number.isInteger(p.tape) && MASK_TAPES[p.tape]) s.cardMaskTape = p.tape;
+    s.cardTransMode = p.transMode === 'inter' ? 'inter' : 'block';
+    s.cardTransFirst = !!p.transFirst;
+    s.cardFox = s.cardShow.fox;
+    saveSettings();
+}
+
 const CARD_SHOW = [['who', '화자 이름'], ['title', '캐릭터 이름(제목)'], ['chapter', '챕터'], ['avatar', '프로필 사진'], ['page', '쪽수'], ['fox', '여우 도장']];
 const RATIO_NAMES = { '4:5': '4:5 피드', '1:1': '1:1 정사각', '9:16': '9:16 스토리', auto: '길이 자동' };
 const CARD_RATIO_KEYS = [...Object.keys(CARD_RATIOS), 'auto'];
 
 function openCard({ text, trans = '', mesId, who, note = null }) {
     const s = settings();
-    if (note) { mesId = note.mesId; text = noteText(note); trans = note.trans || ''; }
+    if (note) { mesId = note.mesId; text = text || noteText(note); trans = trans || note.trans || ''; }
     const m = msg(mesId);
     // Whole message + SillyTavern's own translation (extra.display_text) → prefill both languages.
     if (!text) {
@@ -3651,12 +4607,12 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     const c = ctx();
     const base = {
         title: c.groupId ? (c.groups?.find?.(x => x.id === c.groupId)?.name || c.name2 || '') : (c.name2 || ''),
-        page: pageOf(mesId),
-        time: mesTime(mesId),
+        page: mesId != null ? pageOf(mesId) : '',
+        time: mesId != null ? mesTime(mesId) : '',
         date: mesDate(mesId),
         hl: s.colors[note?.color ?? 0] || s.colors[0] || '#ffe066',
     };
-    const chapter0 = sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '';
+    const chapter0 = mesId != null && sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '';
     const who0 = who ?? speaker(mesId);
     const urls = avatarUrls(mesId);
     const assets = {};
@@ -3668,7 +4624,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             <div class="stbs-cx-side has-tabs">
                 ${cxTabsHtml(['design', 'text', 'look', 'show', 'mask'], tab0)}
                 <div class="stbs-cx-panes">
-                ${cxPane('design', tab0, designPaneHtml(s, layout, Object.entries(CARD_LAYOUTS), 'stbs-cx-ratio'))}
+                ${cxPane('design', tab0, presetsHtml(s) + designPaneHtml(s, layout, Object.entries(CARD_LAYOUTS), 'stbs-cx-ratio'))}
                 ${cxPane('text', tab0, `<section class="stbs-cx-sec">
                     <div class="stbs-cx-h">문장</div>
                     <div class="stbs-seg stbs-seg-fill">
@@ -3678,7 +4634,14 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
                         <button type="button" data-break="tidy" title="읽기 편하게 문단을 나눠요: 대사는 한 줄씩 따로, 서술은 두세 문장씩">자동 문단</button>
                     </div>
                     <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="6">${esc(text)}</textarea>
-                    <div class="stbs-hint">빈 줄을 넣으면 문단이 나뉘어요. 길면 글자가 알아서 작아져요.</div>
+                    <div class="stbs-fmt" role="toolbar" aria-label="글자 꾸미기">
+                        <button type="button" data-fmt="b" title="굵게"><b>가</b><span>굵게</span></button>
+                        <button type="button" data-fmt="c" title="포인트 색"><i class="stbs-fmt-c">가</i><span>색</span></button>
+                        <button type="button" data-fmt="h" title="형광펜"><i class="stbs-fmt-h">가</i><span>형광펜</span></button>
+                        <button type="button" data-fmt="u" title="밑줄"><i class="stbs-fmt-u">가</i><span>밑줄</span></button>
+                        <button type="button" data-fmt="x" title="고른 부분의 꾸밈 지우기 (안 고르면 전부)"><i class="fa-solid fa-eraser"></i><span>지우기</span></button>
+                    </div>
+                    <div class="stbs-hint">글자를 드래그해 고른 뒤 누르면 그 부분만 꾸며져요(번역 칸도 돼요). 칸에는 **굵게** · [[색]] · ==형광펜== · __밑줄__ 로 보여요. 빈 줄을 넣으면 문단이 나뉘어요.</div>
                 </section>
                 <details class="stbs-cx-sec stbs-cx-fold" ${trans ? 'open' : ''}>
                     <summary class="stbs-cx-h">번역 함께 넣기 <span class="stbs-dim">선택</span></summary>
@@ -3686,7 +4649,20 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
                         <button type="button" data-order="orig" class="${s.cardTransFirst ? '' : 'active'}">원문이 위</button>
                         <button type="button" data-order="trans" class="${s.cardTransFirst ? 'active' : ''}">번역이 위</button>
                     </div></div>
+                    <div class="stbs-cx-row"><span class="stbs-cx-k">배치</span><div class="stbs-seg stbs-seg-sm">
+                        <button type="button" data-tmode="block" class="${s.cardTransMode === 'inter' ? '' : 'active'}" title="원문을 다 쓴 다음 번역을 한데 모아서">한데 모아</button>
+                        <button type="button" data-tmode="inter" class="${s.cardTransMode === 'inter' ? 'active' : ''}" title="원문 문단마다 바로 아래에 그 문단의 번역">문단마다 번갈아</button>
+                    </div></div>
                     <textarea id="stbs-card-trans" class="text_pole stbs-textarea stbs-trans" rows="3" placeholder="여기 적은 문장이 작은 글씨로 함께 들어가요">${esc(trans)}</textarea>
+                    <div class="stbs-cx-h stbs-cx-h2">번역 문단</div>
+                    <div class="stbs-seg stbs-seg-fill stbs-seg-wrap">
+                        <button type="button" data-tbreak="keep" title="처음 불러온 그대로">처음대로</button>
+                        <button type="button" data-tbreak="sentence" title="문장마다 줄을 바꿔요">문장마다</button>
+                        <button type="button" data-tbreak="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
+                        <button type="button" data-tbreak="tidy" title="대사는 한 줄씩 따로, 서술은 두세 문장씩">자동 문단</button>
+                        <button type="button" data-tbreak="match" title="원문 문단 수에 맞춰 번역을 나눠요 (문단마다 번갈아 넣을 때 좋아요)">원문에 맞추기</button>
+                    </div>
+                    <div class="stbs-hint" id="stbs-trans-count"></div>
                     ${alt ? '<button type="button" class="stbs-chip" data-alt title="이 메시지의 다른 언어 전체를 넣어요. 필요한 부분만 남기세요."><i class="fa-solid fa-language"></i> 메시지의 다른 언어 불러오기</button>' : ''}
                 </details>
                 <section class="stbs-cx-sec stbs-commu-box" id="stbs-commu-box" hidden>
@@ -3731,6 +4707,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         text: ta.value,
         trans: tr.value,
         transFirst: !!s.cardTransFirst,
+        transMode: s.cardTransMode === 'inter' ? 'inter' : 'block',
         who: whoIn.value.trim(),
         chapter: chIn.value.trim(),
         show: s.cardShow,
@@ -3773,26 +4750,87 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     };
     const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; };
     // little live previews of every design, with this very text
-    const off = document.createElement('canvas');
-    const drawThumbs = () => {
+    const thumbs = thumbPainter(body, () => {
         const inf = info();
-        body.querySelectorAll('[data-thumb]').forEach(tc => {
-            const k = tc.dataset.thumb;
-            drawCard(off, inf, k, tint(k), '4:5', assets);
-            const tg = tc.getContext('2d');
-            tg.clearRect(0, 0, tc.width, tc.height);
-            tg.drawImage(off, 0, 0, tc.width, tc.height);
-        });
-    };
+        return (tc) => { const k = tc.dataset.thumb; drawCard(tc, inf, k, tint(k), '4:5', assets, 0.2); };
+    });
+    const drawThumbs = thumbs.now;
     const redrawSoon = debounce(redraw, 120);
-    const thumbsSoon = debounce(drawThumbs, 900);
+    const thumbsSoon = thumbs.soon;
+    // the note keeps its translation — but saving rewrites the whole chat file, so not on every key:
+    // once typing pauses, and only if it really changed
     const saveTrans = debounce(() => {
         if (!note || !getNote(note.id)) return;
         const v = tr.value.trim();
         if ((note.trans || '') !== v) { if (v) note.trans = v; else delete note.trans; persist(); refreshPanel(); }
-    }, 500);
-    body.addEventListener('input', (e) => { redrawSoon(); thumbsSoon(); if (e.target === tr) saveTrans(); });
+    }, 1500);
+    body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest?.('.stbs-preset-new')) { e.preventDefault(); body.querySelector('[data-preset-save]')?.click(); } });
+    // 글자 꾸미기: wrap the chosen part of the last text box used in a pair of marks
+    let fmtBox = ta;
+    [ta, tr].forEach(el => el.addEventListener('focus', () => { fmtBox = el; }));
+    const fmtBar = body.querySelector('.stbs-fmt');
+    fmtBar?.addEventListener('pointerdown', (e) => e.preventDefault());
+    fmtBar?.addEventListener('mousedown', (e) => e.preventDefault());
+    fmtBar?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fmt]');
+        if (!btn) return;
+        e.stopPropagation();
+        const el = fmtBox, v = el.value;
+        let a = el.selectionStart ?? 0, z = el.selectionEnd ?? 0;
+        const k = btn.dataset.fmt;
+        if (k === 'x') {
+            if (a === z) { a = 0; z = v.length; }
+            const mid = stripMarks(v.slice(a, z));
+            el.value = v.slice(0, a) + mid + v.slice(z);
+            el.setSelectionRange(a, a + mid.length);
+        } else {
+            if (a === z) { toastr.info('꾸밀 글자를 드래그해서 먼저 골라 주세요.'); return; }
+            // leave spaces at the edges outside the marks
+            while (a < z && /\s/.test(v[a])) a++;
+            while (z > a && /\s/.test(v[z - 1])) z--;
+            const [o, c] = { b: ['**', '**'], h: ['==', '=='], u: ['__', '__'], c: ['[[', ']]'] }[k];
+            if (v.slice(a - o.length, a) === o && v.slice(z, z + c.length) === c) {
+                el.value = v.slice(0, a - o.length) + v.slice(a, z) + v.slice(z + c.length);
+                el.setSelectionRange(a - o.length, z - o.length);
+            } else {
+                el.value = v.slice(0, a) + o + v.slice(a, z) + c + v.slice(z);
+                el.setSelectionRange(a + o.length, z + o.length);
+            }
+        }
+        el.focus();
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // how the two texts pair up, so "문단마다 번갈아" never surprises
+    let trans0 = trans;
+    const countEl = body.querySelector('#stbs-trans-count');
+    const transCount = () => {
+        if (!countEl) return;
+        const n = (v) => v.split(/\n[ \t]*\n+/).filter(x => x.trim()).length;
+        const a = n(ta.value), b = n(tr.value);
+        if (!tr.value.trim()) { countEl.textContent = ''; return; }
+        countEl.textContent = a === b ? `원문 ${a}문단 · 번역 ${b}문단 — 딱 맞아요.`
+            : `원문 ${a}문단 · 번역 ${b}문단${s.cardTransMode === 'inter' ? ' — 남는 문단은 마지막 짝에 붙어요. 「원문에 맞추기」로 맞출 수 있어요.' : ''}`;
+    };
+    const transCountSoon = debounce(transCount, 300);
+    body.addEventListener('input', (e) => { redrawSoon(); thumbsSoon(); if (e.target === tr) saveTrans(); if (e.target === tr || e.target === ta) transCountSoon(); });
+    // reopen the editor with the same words after a preset changed everything at once
+    const reopen = () => openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, note });
     body.addEventListener('click', (e) => {
+        const pdel = e.target.closest('[data-preset-del]');
+        if (pdel) { e.stopPropagation(); s.cardPresets = presetsOf(s).filter(p => p.id !== pdel.dataset.presetDel); saveSettings(); pdel.closest('.stbs-preset')?.remove(); toastr.info('프리셋을 지웠어요.'); return; }
+        const pr = e.target.closest('[data-preset]');
+        if (pr) { const p = presetsOf(s).find(x => x.id === pr.dataset.preset); if (p) { applyPreset(s, p); reopen(); toastr.success(`「${p.name}」 적용했어요.`); } return; }
+        if (e.target.closest('[data-preset-new]')) { const box = body.querySelector('.stbs-preset-new'); box.hidden = !box.hidden; if (!box.hidden) box.querySelector('input').focus(); return; }
+        if (e.target.closest('[data-preset-save]')) {
+            const name = body.querySelector('.stbs-preset-new input').value;
+            const list = presetsOf(s);
+            if (list.length >= PRESET_MAX) { toastr.warning(`프리셋은 ${PRESET_MAX}개까지예요. 안 쓰는 걸 지워 주세요.`); return; }
+            list.push(snapshotPreset(s, layout, name)); saveSettings();
+            const sec = body.querySelector('.stbs-presets');
+            sec.outerHTML = presetsHtml(s);
+            toastr.success('지금 꾸밈을 프리셋으로 저장했어요.');
+            return;
+        }
         const lay = e.target.closest('[data-layout]');
         if (lay) {
             layout = lay.dataset.layout;
@@ -3830,14 +4868,28 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         const br = e.target.closest('[data-break]');
         if (br) {
             const mode = br.dataset.break;
-            const apply = (v, orig) => mode === 'keep' ? orig : mode === 'sentence' ? sentencePerLine(v) : mode === 'tidy' ? tidyParagraphs(v) : oneParagraph(v);
-            ta.value = apply(ta.value, original);
-            if (tr.value.trim()) tr.value = mode === 'keep' ? tr.value : apply(tr.value, tr.value);
+            ta.value = mode === 'keep' ? original : reflowText(ta.value, mode);
             body.querySelectorAll('[data-break]').forEach(x => x.classList.toggle('active', x === br));
-            redraw(); thumbsSoon();
+            transCount(); redraw(); thumbsSoon();
             return;
         }
-        if (e.target.closest('[data-alt]')) { tr.value = alt; saveTrans(); redraw(); thumbsSoon(); return; }
+        const tb = e.target.closest('[data-tbreak]');
+        if (tb) {
+            const mode = tb.dataset.tbreak;
+            if (!tr.value.trim() && mode !== 'keep') { toastr.info('번역 칸이 비어 있어요.'); return; }
+            tr.value = mode === 'keep' ? trans0 : mode === 'match' ? matchParagraphs(tr.value, ta.value) : reflowText(tr.value, mode);
+            body.querySelectorAll('[data-tbreak]').forEach(x => x.classList.toggle('active', x === tb));
+            saveTrans(); transCount(); redraw(); thumbsSoon();
+            return;
+        }
+        const tm = e.target.closest('[data-tmode]');
+        if (tm) {
+            s.cardTransMode = tm.dataset.tmode === 'inter' ? 'inter' : 'block'; saveSettings();
+            body.querySelectorAll('[data-tmode]').forEach(x => x.classList.toggle('active', x === tm));
+            transCount(); redraw(); thumbsSoon();
+            return;
+        }
+        if (e.target.closest('[data-alt]')) { tr.value = alt; trans0 = alt; saveTrans(); transCount(); redraw(); thumbsSoon(); return; }
         const ord = e.target.closest('[data-order]');
         if (ord) {
             s.cardTransFirst = ord.dataset.order === 'trans'; saveSettings();
@@ -3854,15 +4906,20 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         const inf = info();
         const cv = document.createElement('canvas');
         // one trial drawing per check: the tallest card, at a readable size
-        const fitsOne = (txt) => { drawCardAt(cv, { ...inf, text: txt, trans: '', series: { k: 99, n: 99 } }, layout, tint(layout), AUTO_MAX, assets); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
+        const fitsOne = (txt) => { drawCardAt(cv, { ...inf, text: txt, trans: '', series: { k: 99, n: 99 } }, layout, tint(layout), AUTO_MAX, assets, 0.04); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
         const busy = toastr.info('긴 글을 카드 여러 장으로 나누는 중이에요…', '', { timeOut: 0, extendedTimeOut: 0 });
         await sleep(30);
         let parts;
-        try { parts = splitForCards(inf.text, fitsOne); } finally { toastr.clear(busy); }
-        if (inf.trans.trim()) toastr.info('나눠 저장할 때는 번역 칸은 빼고 원문만 넣어요.');
+        try {
+            if (inf.trans.trim()) {
+                // with a translation: cut both at the same paragraph ends, so every card keeps its own translation
+                const fitsBoth = (o, t) => { drawCardAt(cv, { ...inf, text: o, trans: t, series: { k: 99, n: 99 } }, layout, tint(layout), AUTO_MAX, assets, 0.04); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
+                parts = splitPairsForCards(inf.text, inf.trans, fitsBoth);
+            } else parts = splitForCards(inf.text, fitsOne).map(t => ({ text: t, trans: '' }));
+        } finally { toastr.clear(busy); }
         const stem = `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}`;
         for (let k = 0; k < parts.length; k++) {
-            drawCard(cv, { ...inf, text: parts[k], trans: '', series: s.cardShow.count !== false ? { k: k + 1, n: parts.length } : null }, layout, tint(layout), 'auto', assets);
+            drawCard(cv, { ...inf, text: parts[k].text, trans: parts[k].trans, series: s.cardShow.count !== false ? { k: k + 1, n: parts.length } : null }, layout, tint(layout), 'auto', assets);
             const b = await new Promise(r => cv.toBlob(r, 'image/png'));
             if (b) download(`${stem}_${String(k + 1).padStart(2, '0')}.png`, b);
             await sleep(350);
@@ -3872,6 +4929,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     };
     body.querySelector('#stbs-card-copy').addEventListener('click', () => {
         canvas.toBlob(async (b) => {
+            if (!b) { toastr.warning('이미지를 만들지 못했어요. 카드가 너무 길면 PNG로 저장을 써 주세요.'); return; }
             try {
                 await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
                 toastr.success('이미지를 복사했어요.');
@@ -3886,14 +4944,15 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
     fillCommu();
     renderTints();
+    transCount();
     redraw();
     Promise.all([
         loadFoxImage(),
         loadCardImage(urls.thumb).then(im => { assets.thumb = im; }),
         loadCardImage(urls.full).then(im => { assets.full = im; }),
         document.fonts?.ready?.catch?.(() => { }),
-    ]).then(() => { if (canvas.isConnected) { redraw(); drawThumbs(); } });
-    setTimeout(drawThumbs, 30);
+    ]).then(() => { if (canvas.isConnected) { clearTextCaches(); redraw(); drawThumbs(); } });
+    setTimeout(drawThumbs, 60);
 }
 
 // ---------------------------------------------------------------- panel
@@ -4480,7 +5539,7 @@ function noteCard(n, { inScrap = null } = {}) {
     const stale = other ? `<span class="stbs-badge" title="이 메시지에서 지금 보이는 답변과 다른 답변에 칠했어요"><i class="fa-solid fa-shuffle"></i> ${n.swipe + 1}번째 답변</span>`
         : staleNotes.has(n.id) ? '<span class="stbs-badge">원문 변경됨</span>' : '';
     const quote = n.start != null
-        ? `<div class="stbs-note-quote">${esc(noteText(n))}</div>${n.trans ? `<div class="stbs-note-trans">${esc(n.trans)}</div>` : ''}`
+        ? `<div class="stbs-note-quote">${esc(noteText(n))}</div>${n.trans ? `<div class="stbs-note-trans">${esc(stripMarks(n.trans))}</div>` : ''}`
         : `<div class="stbs-note-quote stbs-whole"><span class="stbs-badge">메시지 전체</span> ${esc(clip(plain(msg(n.mesId)?.mes), 120))}</div>`;
     const sel = ui.selecting;
     const on = ui.selected.has(n.id);
@@ -4923,8 +5982,8 @@ function cardBase(mesId, note = null) {
     const s = settings(), c = ctx();
     return {
         title: c.groupId ? (c.groups?.find?.(x => x.id === c.groupId)?.name || c.name2 || '') : (c.name2 || ''),
-        page: pageOf(mesId),
-        time: mesTime(mesId),
+        page: mesId != null ? pageOf(mesId) : '',
+        time: mesId != null ? mesTime(mesId) : '',
         date: mesDate(mesId),
         hl: s.colors[note?.color ?? 0] || s.colors[0] || '#ffe066',
         who: speaker(mesId),
@@ -5022,7 +6081,7 @@ function openCardSeries(notes, name = '') {
         </div>`, { wide: 'x' });
     const canvas = body.querySelector('#stbs-card-canvas');
     const tint = (k) => s.cardTints[k] ?? 0;
-    const infoAt = (k) => ({ ...items[k].info, show: s.cardShow, style: s.cardStyle, custom: s.cardCustom, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
+    const infoAt = (k) => ({ ...items[k].info, transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', show: s.cardShow, style: s.cardStyle, custom: s.cardCustom, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
     const draw = (cv, k, lay = layout, ratio = s.cardRatio) => drawCard(cv, infoAt(k), lay, tint(lay), ratio, items[k].assets);
     const redraw = () => {
         draw(canvas, cur);
@@ -5031,11 +6090,8 @@ function openCardSeries(notes, name = '') {
         body.querySelector('#stbs-series-at').textContent = `${cur + 1} / ${items.length}`;
         body.querySelectorAll('[data-goto]').forEach(li => li.classList.toggle('on', Number(li.dataset.goto) === cur));
     };
-    const off = document.createElement('canvas');
-    const drawThumbs = () => body.querySelectorAll('[data-thumb]').forEach(tc => {
-        draw(off, cur, tc.dataset.thumb, '4:5');
-        const tg = tc.getContext('2d'); tg.clearRect(0, 0, tc.width, tc.height); tg.drawImage(off, 0, 0, tc.width, tc.height);
-    });
+    const thumbs = thumbPainter(body, () => (tc) => { const k = tc.dataset.thumb; drawCard(tc, infoAt(cur), k, tint(k), '4:5', items[cur].assets, 0.2); });
+    const drawThumbs = thumbs.now;
     let customBox = () => { };
     const renderTints = () => { body.querySelector('#stbs-cx-tints').innerHTML = tintChipsHtml(layout, tint(layout)); customBox(); };
     body.addEventListener('click', (e) => {
@@ -5087,15 +6143,15 @@ function openCardSeries(notes, name = '') {
     });
     bindMaskSection(body, () => { redraw(); drawThumbs(); });
     bindCxTabs(body);
-    const thumbsSoon = debounce(drawThumbs, 700);
+    const thumbsSoon = thumbs.soon;
     const redrawSoon = debounce(redraw, 100);
     customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
     bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
     renderTints();
     redraw();
     Promise.all([loadFoxImage(), document.fonts?.ready?.catch?.(() => { }), ...items.map(it => cardAssets(it.n.mesId).then(a => { it.assets = a; }))])
-        .then(() => { if (canvas.isConnected) { redraw(); drawThumbs(); } });
-    setTimeout(drawThumbs, 30);
+        .then(() => { if (canvas.isConnected) { clearTextCaches(); redraw(); drawThumbs(); } });
+    setTimeout(drawThumbs, 60);
 }
 
 // ---------------------------------------------------------------- chapter summary card & reading record card (v1.15)
@@ -5742,7 +6798,7 @@ function buildMarkdown() {
     section([...d.notes].sort((a, b) => a.mesId - b.mesId || (a.start ?? -1) - (b.start ?? -1)), '🖍️ 독서노트', (n) => {
         const q = n.start != null ? noteText(n) : `(메시지 전체) ${clip(plain(msg(n.mesId)?.mes), 200)}`;
         for (const l of q.split('\n')) lines.push(`> ${l}`);
-        if (n.trans) { lines.push('>'); for (const l of n.trans.split('\n')) lines.push(l.trim() ? `> *${l.trim()}*` : '>'); }
+        if (n.trans) { lines.push('>'); for (const l of stripMarks(n.trans).split('\n')) lines.push(l.trim() ? `> *${l.trim()}*` : '>'); }
         const tag = n.color != null ? `${COLOR_EMOJI[n.color]} ${COLOR_NAMES[n.color]}` : '📝 메모';
         lines.push('>', `> — ${speaker(n.mesId)} · #${n.mesId} · ${fmtDate(n.updated)} · ${tag}`, '');
         if (n.memo) { lines.push(...n.memo.split('\n').map(l => `📝 ${l}`), ''); }
@@ -5914,6 +6970,59 @@ function buildWandItem() {
     item.innerHTML = `<div class="extensionsMenuExtensionButton stbs-wand-fox">${FOX_SVG}</div><span>${APP_NAME}</span>`;
     item.addEventListener('click', () => openPanel());
     menu.appendChild(item);
+    // v1.21: straight to the quote cards, without the reading panel
+    const card = document.createElement('div');
+    card.id = 'stbs-wand-card';
+    card.className = 'list-group-item flex-container flexGap5 interactable';
+    card.tabIndex = 0;
+    card.innerHTML = '<div class="extensionsMenuExtensionButton fa-solid fa-quote-left stbs-wand-card"></div><span>명대사 카드</span>';
+    card.addEventListener('click', () => openCardPicker());
+    menu.appendChild(card);
+}
+
+/**
+ * "명대사 카드" from the menu: pick what goes on the card — a recent message, a highlighted line,
+ * or nothing (write it yourself) — and the card editor opens right away.
+ */
+function openCardPicker() {
+    if (!hasChat()) { toastr.info('채팅을 먼저 열어 주세요. 빈 카드로 시작할게요.'); openCard({ text: '' }); return; }
+    const chat = ctx().chat || [];
+    const rows = [];
+    for (let i = chat.length - 1; i >= 0 && rows.length < 40; i--) {
+        const m = chat[i];
+        if (!m || isRealSystem(m)) continue;
+        const t = plainKeep(m.mes);
+        if (!t) continue;
+        rows.push(i);
+    }
+    const hl = data().notes.filter(n => n.start != null && noteText(n)).slice(-30).reverse();
+    const snip = (t) => esc(oneParagraph(t).slice(0, 140));
+    const body = openModal('명대사 카드 만들기', `
+        <div class="stbs-cpick">
+            <button type="button" class="stbs-btn stbs-primary stbs-cpick-blank" data-cpick="blank"><i class="fa-solid fa-pen"></i> 빈 카드에 직접 쓰기</button>
+            <input type="search" class="text_pole stbs-cpick-q" placeholder="메시지에서 찾기…">
+            ${hl.length ? `<div class="stbs-cx-h">칠한 문장 <span class="stbs-dim">${hl.length}</span></div>
+            <div class="stbs-cpick-list">${hl.map(n => `<button type="button" class="stbs-cpick-row" data-cpick-note="${esc(n.id)}"><span class="stbs-cpick-who"><i class="fa-solid fa-highlighter" style="color:${esc(settings().colors[n.color ?? 0] || '#ffe066')}"></i> ${esc(speaker(n.mesId))} · #${n.mesId}</span><span class="stbs-cpick-txt">${snip(noteText(n))}</span></button>`).join('')}</div>` : ''}
+            <div class="stbs-cx-h" style="white-space:nowrap">메시지 <span class="stbs-dim">전체로 · 번역도 함께</span></div>
+            <div class="stbs-cpick-list" data-cpick-msgs>${rows.map(i => `<button type="button" class="stbs-cpick-row" data-cpick-mes="${i}"><span class="stbs-cpick-who">${esc(speaker(i))} · #${i}${chat[i]?.extra?.display_text ? ' · <i class="fa-solid fa-language"></i>' : ''}</span><span class="stbs-cpick-txt">${snip(plainKeep(chat[i].mes))}</span></button>`).join('')}</div>
+        </div>`);
+    const q = body.querySelector('.stbs-cpick-q');
+    q?.addEventListener('input', debounce(() => {
+        const v = q.value.trim().toLowerCase();
+        const list = body.querySelector('[data-cpick-msgs]');
+        if (!v) { list.querySelectorAll('[data-cpick-mes]').forEach(b => { b.hidden = false; }); return; }
+        // search the whole chat, not only the recent ones
+        const hits = [];
+        for (let i = chat.length - 1; i >= 0 && hits.length < 60; i--) { const m = chat[i]; if (m && !isRealSystem(m) && plainKeep(m.mes).toLowerCase().includes(v)) hits.push(i); }
+        list.innerHTML = hits.length ? hits.map(i => `<button type="button" class="stbs-cpick-row" data-cpick-mes="${i}"><span class="stbs-cpick-who">${esc(speaker(i))} · #${i}</span><span class="stbs-cpick-txt">${snip(plainKeep(chat[i].mes))}</span></button>`).join('') : '<div class="stbs-hint">찾는 말이 있는 메시지가 없어요.</div>';
+    }, 200));
+    body.addEventListener('click', (e) => {
+        if (e.target.closest('[data-cpick="blank"]')) { openCard({ text: '' }); return; }
+        const n = e.target.closest('[data-cpick-note]');
+        if (n) { const note = getNote(n.dataset.cpickNote); if (note) openCard({ note }); return; }
+        const m = e.target.closest('[data-cpick-mes]');
+        if (m) openCard({ mesId: Number(m.dataset.cpickMes) });
+    });
 }
 
 // ---------------------------------------------------------------- slash commands

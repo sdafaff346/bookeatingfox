@@ -1542,3 +1542,48 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
 .stbs-body > .stbs-flow > * { flex-shrink: 0; }
 /* v1.20 — four line-break choices: two by two on a narrow phone instead of three plus one */
 @media (max-width: 480px) { .stbs-seg.stbs-seg-fill:has(> :nth-child(4)) > button { flex: 1 1 40%; } }
+
+/* v1.21 — 번역 문단 */
+.stbs-cx-h.stbs-cx-h2 { font-size: calc(var(--stbs-fs, 14px) * 13 / 14); margin-top: 4px; }
+#stbs-trans-count:empty { display: none; }
+
+/* v1.21 — 새 테이프 견본 */
+.stbs-cx-tint[data-tape] > span[data-kind="mosaic"] { border-radius: 2px; clip-path: none; }
+.stbs-cx-tint[data-tape] > span[data-kind="sticker"] { border-radius: 4px; clip-path: none; box-shadow: inset 0 0 0 1px #fffdf7, inset 0 0 0 2px #cbbba3, 0 1px 2px rgba(0, 0, 0, .2); }
+.stbs-cx-tint[data-tape] > span[data-kind="highlighter"] { clip-path: polygon(14% 0, 100% 0, 86% 100%, 0 100%); box-shadow: none; }
+
+/* v1.21 — 메뉴에서 바로 여는 명대사 카드 */
+.stbs-wand-card { font-size: 1em; opacity: .85; }
+.stbs-cpick { display: flex; flex-direction: column; gap: 10px; }
+.stbs-cpick-blank { align-self: stretch; justify-content: center; }
+.stbs-cpick-q { width: 100%; box-sizing: border-box; margin: 0 !important; }
+.stbs-cpick-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
+.stbs-cpick-row { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; padding: 9px 12px; border-radius: 12px; background: var(--stbs-surface2); cursor: pointer; text-align: left; }
+.stbs-cpick-row:hover, .stbs-cpick-row:focus-visible { outline: 2px solid var(--stbs-accent, #e0702e); outline-offset: -2px; }
+.stbs-cpick-who { font-size: .82em; font-weight: 700; color: var(--stbs-fg2); }
+.stbs-cpick-txt { color: var(--stbs-fg); font-size: .92em; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+
+/* v1.22 — 글자 꾸미기 */
+.stbs-fmt { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: 12px; background: var(--stbs-surface2); }
+.stbs-fmt button { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 9px; cursor: pointer; color: var(--stbs-fg); font-size: calc(var(--stbs-fs, 14px) * 11.5 / 14); line-height: 1.2; text-align: center; }
+.stbs-fmt button:hover, .stbs-fmt button:focus-visible { background: var(--stbs-surface, rgba(255,255,255,.06)); }
+.stbs-fmt button:active { transform: scale(.96); }
+.stbs-fmt button > b, .stbs-fmt button > i { font-style: normal; font-size: 1.25em; line-height: 1.1; }
+.stbs-fmt button > b { font-weight: 900; }
+.stbs-fmt-c { color: var(--stbs-accent, #e0702e); font-weight: 700; }
+.stbs-fmt-h { background: linear-gradient(transparent 45%, rgba(255, 214, 74, .75) 45% 88%, transparent 88%); padding: 0 2px; }
+.stbs-fmt-u { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: var(--stbs-accent, #e0702e); }
+.stbs-fmt button > span { color: var(--stbs-fg2); }
+
+/* v1.22 — 내 프리셋 */
+.stbs-preset-new { display: flex; gap: 6px; align-items: center; }
+.stbs-preset-new[hidden] { display: none; }
+.stbs-preset-new input { flex: 1; min-width: 0; margin: 0 !important; }
+.stbs-preset-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.stbs-preset { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 6px 8px 6px 7px; border-radius: 12px; background: var(--stbs-surface2); cursor: pointer; color: var(--stbs-fg); }
+.stbs-preset:hover, .stbs-preset:focus-visible { outline: 2px solid var(--stbs-accent, #e0702e); outline-offset: -2px; }
+.stbs-preset-sw { flex: none; width: 22px; height: 22px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.stbs-preset b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.stbs-preset small { color: var(--stbs-fg2); white-space: nowrap; }
+.stbs-preset-del { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: var(--stbs-fg2); }
+.stbs-preset-del:hover { background: rgba(0, 0, 0, .12); color: var(--stbs-fg); }
