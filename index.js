@@ -25,6 +25,8 @@ const DEFAULTS = Object.freeze({
     cardMasks: '',        // (before v1.18) one list for every character — now only offered as a suggestion
     cardMasksBy: {},      // words hidden under tape, per character / group (comma separated)
     cardMaskTape: 0,      // tape colour (MASK_TAPES)
+    cardMaskColor: '',    // v1.23 tape colour of one's own ('' = the tape's own)
+    cardMaskStyleBy: {},  // v1.23 per character: { name: { tape, color } } — a different tape for one name
     cardStyle: null,      // v1.19 card look: font, size, line gap, align, highlight, background pattern
     cardCustom: null,     // v1.19 "내 색": { bg, fg, accent } — fg '' = picked from the background
     cardTab: 'design',    // v1.19 last open tab of the card editor
@@ -44,7 +46,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.22.1';
+const VERSION = '1.23.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -204,6 +206,46 @@ const CARD_LAYOUTS = {
         { name: '크림', bg: '#f4ece0', card: '#fffdf9', fg: '#2a221a', sub: '#8d8172', mark: '#e0702e', bloom: '#f2b880', line: '#efe7da' },
         { name: '로즈', bg: '#f6e4e8', card: '#fffafb', fg: '#33212a', sub: '#9a7d88', mark: '#e0567f', bloom: '#f6a6c1', line: '#f3e4e9' },
         { name: '다크', bg: '#0b0c0f', card: '#17191e', fg: '#eceef0', sub: '#8e97a1', mark: '#5b9bff', bloom: '#9b7bff', line: '#2a2e35', dark: true },
+    ] },
+    // v1.23 — palettes picked on harmony templates (analogous / complementary hues in OKLCH, one accent
+    // against quiet neutrals) and checked for 4.5:1 text contrast
+    arch: { name: '아치', tints: [
+        { name: '테라코타', bg: '#c4785c', paper: '#f8efe4', fg: '#2e231d', sub: '#8d7768', mark: '#c4785c', wallInk: '#fff3ea' },
+        { name: '세이지', bg: '#8ea48a', paper: '#f4f2ea', fg: '#1f2a20', sub: '#727c6c', mark: '#6c8a67', wallInk: '#f6faf2' },
+        { name: '더스티 블루', bg: '#7f94b3', paper: '#f3f3f1', fg: '#1d2533', sub: '#6f7889', mark: '#5c78a3', wallInk: '#f4f7fc' },
+        { name: '버건디', bg: '#5e2530', paper: '#f6ebe6', fg: '#2c1a1d', sub: '#8a6c70', mark: '#a54a5a', wallInk: '#f3dfe2', darkBg: true },
+        { name: '모래', bg: '#e4d5bd', paper: '#fcf8f1', fg: '#2b251c', sub: '#8a7e6c', mark: '#b98a4e', wallInk: '#6f6250' },
+    ] },
+    poem: { name: '시집', tints: [
+        { name: '아이보리', bg: '#f8f4ea', fg: '#25221d', sub: '#8b8477', mark: '#b5864a' },
+        { name: '회색 종이', bg: '#e9e8e4', fg: '#22252a', sub: '#767a80', mark: '#5b6f8c' },
+        { name: '연분홍', bg: '#f6e9e6', fg: '#33242a', sub: '#94787f', mark: '#c26f83' },
+        { name: '먹', bg: '#17171a', fg: '#efede8', sub: '#9a978f', mark: '#cfae6e', dark: true },
+    ] },
+    film: { name: '필름', tints: [
+        { name: '클래식', bg: '#141210', hole: '#2c2824', paper: '#f3ecdc', fg: '#26201a', sub: '#8a7e6c', mark: '#e09a3c', date: '#e2702f', dark: true },
+        { name: '시네마', bg: '#0f1522', hole: '#253048', paper: '#eef0f2', fg: '#1b2230', sub: '#737c8c', mark: '#7aa6e8', date: '#d35b4a', dark: true },
+        { name: '세피아', bg: '#2a1d14', hole: '#4a3627', paper: '#ead9bb', fg: '#33261a', sub: '#85704f', mark: '#d6a25a', date: '#b4532a', dark: true },
+        { name: '네거티브', bg: '#6b3b1f', hole: '#8e5530', paper: '#faf6ef', fg: '#2a2420', sub: '#857b70', mark: '#ffcf9a', date: '#c9542c', dark: true },
+    ] },
+    libcard: { name: '대출 카드', tints: [
+        { name: '크림', bg: '#b9a07c', paper: '#f7f0df', fg: '#2a2620', sub: '#857c6c', mark: '#3e5e9a', rule: '#c9d3e3', stamp: '#c0392b' },
+        { name: '민트', bg: '#5f7f74', paper: '#eef4ee', fg: '#1d2a25', sub: '#6d8079', mark: '#2f7a62', rule: '#c4dccf', stamp: '#b34a3a', darkBg: true },
+        { name: '분홍', bg: '#d9b1b4', paper: '#fdf3f2', fg: '#342326', sub: '#957b7f', mark: '#b5485f', rule: '#efd0d4', stamp: '#5a4fa3' },
+        { name: '밤', bg: '#1d1f24', paper: '#ece6d6', fg: '#26231d', sub: '#7d7566', mark: '#7a5c2e', rule: '#d6ccb6', stamp: '#b33a3a', darkBg: true },
+    ] },
+    swiss: { name: '그리드', tints: [
+        { name: '빨강', bg: '#f2f0eb', fg: '#141414', sub: '#6d6a64', mark: '#e0412b' },
+        { name: '파랑', bg: '#eef0f3', fg: '#10141c', sub: '#646b77', mark: '#2453d6' },
+        { name: '노랑', bg: '#121212', fg: '#f4f2ec', sub: '#a09d96', mark: '#f2c230', dark: true },
+        { name: '초록', bg: '#e9ece4', fg: '#141a14', sub: '#667060', mark: '#1f8a4c' },
+        { name: '분홍', bg: '#fbf1f2', fg: '#24161a', sub: '#8c7479', mark: '#ef5d8a' },
+    ] },
+    postcard: { name: '엽서', tints: [
+        { name: '항공', bg: '#cfd8e2', paper: '#fbf9f3', fg: '#21252c', sub: '#7d838c', mark: '#d0423b', mark2: '#2d5aa8', rule: '#d8dde4' },
+        { name: '크라프트', bg: '#8b7154', paper: '#e8d8b9', fg: '#30261a', sub: '#7d6a4e', mark: '#a24a2c', mark2: '#e8d8b9', rule: '#cdb991', darkBg: true },
+        { name: '민트', bg: '#d9e9e1', paper: '#fbfdfb', fg: '#1d2c26', sub: '#728a80', mark: '#2f8a6a', mark2: '#f1b24a', rule: '#d6e5dd' },
+        { name: '라일락', bg: '#ddd5ec', paper: '#fdfbff', fg: '#272236', sub: '#857e98', mark: '#7a5fc0', mark2: '#f19ab0', rule: '#e4def0' },
     ] },
     commu: { name: '커뮤 반응', tints: [CARD_COMMU.light, CARD_COMMU.dark] },
 };
@@ -1772,7 +1814,7 @@ const wrapCache = new Map();
 function clearTextCaches() { widthCache.clear(); wrapCache.clear(); }
 try { document.fonts?.addEventListener?.('loadingdone', clearTextCaches); } catch { /* old browsers */ }
 function wrapLines(g, text, maxW) {
-    const key = `${g.font}\u0001${g.letterSpacing || ''}\u0001${maxW}\u0001${text}`;
+    const key = `${g.font}\u0001${g.letterSpacing || ''}\u0001${maxW}\u0001${LOOK.balance ? 1 : 0}\u0001${text}`;
     const hit = wrapCache.get(key);
     if (hit) return hit.slice();
     const lines = wrapLinesRaw(g, text, maxW);
@@ -1858,6 +1900,7 @@ function wrapLinesRaw(g, text, maxW) {
     const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
     for (const para of paras) {
         if (!para.trim()) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
+        const from = lines.length;
         const words = para.split(/(\s+)/);
         // line width = sum of its pieces (each measured once); close enough to one measurement
         let line = '', lw = 0;
@@ -1878,8 +1921,59 @@ function wrapLinesRaw(g, text, maxW) {
             }
         }
         if (line.trim()) lines.push(line.trimEnd());
+        const made = lines.length - from;
+        if (made >= 2) {
+            const better = balanceLines(para, made, maxW, W);
+            if (better) lines.splice(from, made, ...better);
+        }
     }
     return lines;
+}
+
+/**
+ * v1.23 "균형 줄바꿈": the same words in the same number of lines, but broken so the lines are
+ * about equally long and the last line is never a lonely word or two. A minimum-raggedness pass in
+ * the spirit of Knuth & Plass (1981, "Breaking paragraphs into lines"): the cost of a line is the
+ * square of the room left in it; the last line counts less, and a very short last line costs a lot.
+ * Returns null when it can't do better than the plain lines (or the words don't fit at all).
+ */
+function balanceLines(para, maxLines, maxW, W) {
+    if (!LOOK.balance) return null;
+    const lead = (para.match(/^\s+/) || [''])[0];
+    const parts = para.slice(lead.length).trimEnd().split(/(\s+)/);
+    const words = [], seps = [];
+    for (let k = 0; k < parts.length; k += 2) { words.push(k === 0 ? lead + parts[k] : parts[k]); seps.push(parts[k + 1] || ''); }
+    const n = words.length;
+    if (n < 3 || n > 600) return null;
+    const ww = words.map(W), sw = seps.map(s => (s ? W(s) : 0));
+    if (ww.some(x => x > maxW)) return null;
+    // best[i] = { c, lines } for words[i..]
+    const cost = new Float64Array(n + 1).fill(Infinity), cnt = new Int32Array(n + 1), nxt = new Int32Array(n + 1);
+    cost[n] = 0; cnt[n] = 0;
+    for (let i = n - 1; i >= 0; i--) {
+        let w = 0;
+        for (let j = i; j < n; j++) {
+            w += ww[j] + (j > i ? sw[j - 1] : 0);
+            if (w > maxW) break;
+            const lastLine = j === n - 1;
+            const room = (maxW - w) / maxW;
+            let c = lastLine ? room * room * 0.25 : room * room;
+            if (lastLine && w < maxW * 0.34 && n > 2) c += (0.34 - w / maxW) * 6;   // a runt
+            if (lastLine && j === i && i > 0) c += 1.5;                                      // one word alone
+            const total = c + cost[j + 1];
+            if (cnt[j + 1] + 1 <= maxLines && total < cost[i] - 1e-9) { cost[i] = total; cnt[i] = cnt[j + 1] + 1; nxt[i] = j + 1; }
+        }
+    }
+    if (!isFinite(cost[0]) || cnt[0] !== maxLines) return null;
+    const out = [];
+    for (let i = 0; i < n;) {
+        const j = nxt[i];
+        let s = '';
+        for (let k = i; k < j; k++) s += words[k] + (k < j - 1 ? seps[k] : '');
+        out.push(s.trimEnd());
+        i = j;
+    }
+    return out;
 }
 
 /** Split text into one sentence per line (keeps existing paragraph breaks). */
@@ -2203,7 +2297,62 @@ const MASK_TAPES = [
     { name: '형광펜', kind: 'highlighter', base: '#ffe27a' },
     { name: '모자이크', kind: 'mosaic', base: '#9a9a9a' },
     { name: '비밀 라벨', kind: 'sticker', base: '#fffdf7', ink: '#b9a58a' },
+    // v1.23
+    { name: '무지 마스킹', kind: 'washi', base: '#e6d6b8', pat: 'plain', ink: 'rgba(120,90,40,.10)' },
+    { name: '모눈', kind: 'washi', base: '#f6f3ec', pat: 'grid', ink: 'rgba(84,128,170,.38)' },
+    { name: '수채 번짐', kind: 'washi', base: '#d4e4f3', pat: 'water', ink: '#9fc2e6' },
+    { name: '스티치', kind: 'washi', base: '#a7bfa6', pat: 'stitch', ink: 'rgba(255,255,255,.92)' },
+    { name: '체리', kind: 'washi', base: '#fbf0ee', pat: 'cherry', ink: '#d6475a', leaf: '#6f9a5b' },
+    { name: '골드 포일', kind: 'washi', base: '#d9b86c', pat: 'foil', ink: 'rgba(255,255,255,.6)' },
+    { name: '체크무늬 리본', kind: 'washi', base: '#c9cfe6', pat: 'tartan', ink: 'rgba(60,70,120,.28)', ink2: 'rgba(200,60,70,.45)' },
+    { name: '리본', kind: 'ribbon', base: '#c84a5c' },
 ];
+
+/**
+ * v1.23 tape colour: the same tape in a colour of one's own. Pattern inks are worked out from the
+ * picked colour (a darker or lighter step of the same hue), so the print always goes with the paper.
+ */
+const TAPE_GRADS = { pastel: ['#f9d3c8', '#f3d6ea', '#d7e4f6', '#d9efe2'], holo: ['#f6d5f0', '#d3e2ff', '#d5f5ec', '#fbefd2', '#e7d7ff'] };
+function colorTape(tape, hex) {
+    if (!isHex(hex) || tape.kind === 'mosaic') return tape;
+    const t = { ...tape, base: hex };
+    const light = lumHex(hex) > 0.55;
+    const deep = (k, a) => rgba(shadeHex(hex, -k), a);
+    switch (tape.pat || tape.kind) {
+        case 'dots': case 'stripe': case 'stitch': case 'foil':
+            if (light) t.ink = deep(0.3, 0.55); break;
+        case 'hearts': t.ink2 = shadeHex(hex, light ? -0.22 : 0.35); if (light) t.ink = 'rgba(255,255,255,.95)'; break;
+        case 'gingham': t.ink = deep(0.35, 0.3); break;
+        case 'lace': t.ink = deep(0.38, 0.6); break;
+        case 'grid': t.ink = deep(0.45, 0.38); break;
+        case 'water': t.ink = shadeHex(hex, -0.14); break;
+        case 'plain': t.ink = deep(0.4, 0.1); break;
+        case 'tartan': t.ink = deep(0.4, 0.28); break;
+        case 'pastel': case 'holo': t.grad = TAPE_GRADS[tape.pat].map(c => mixHex(c, hex, 0.55)); break;
+        case 'correction': t.edge = shadeHex(hex, -0.14); break;
+        case 'sticker': t.base = mixHex(hex, '#ffffff', 0.84); t.ink = shadeHex(hex, -0.18); break;
+        case 'fiber': case 'washi': t.ink = deep(0.5, 0.18); break;
+    }
+    return t;
+}
+/** Which tape (and colour) covers this word: its own pick, else the card's tape. */
+function maskStyles() {
+    const s = settings();
+    if (!s.cardMaskStyleBy || typeof s.cardMaskStyleBy !== 'object') s.cardMaskStyleBy = {};
+    const k = maskKey();
+    if (!s.cardMaskStyleBy[k] || typeof s.cardMaskStyleBy[k] !== 'object') s.cardMaskStyleBy[k] = {};
+    return s.cardMaskStyleBy[k];
+}
+function tapePick(word) {
+    const s = settings();
+    const own = word ? maskStyles()[String(word).toLowerCase()] : null;
+    const defIdx = MASK_TAPES[s.cardMaskTape] ? s.cardMaskTape : 0, defColor = isHex(s.cardMaskColor) ? s.cardMaskColor : '';
+    if (!own) return { idx: defIdx, color: defColor, own: false };
+    const hasTape = Number.isInteger(own.tape) && !!MASK_TAPES[own.tape];
+    // a name with its own tape starts from that tape's colour; a name with only a colour keeps the card's tape
+    return { idx: hasTape ? own.tape : defIdx, color: isHex(own.color) ? own.color : hasTape ? '' : defColor, own: true };
+}
+const tapeOfWord = (word) => { const p = tapePick(word); return colorTape(MASK_TAPES[p.idx], p.color); };
 
 /** The words to hide, longest first (so "패트릭 스미스" wins over "패트릭"). */
 /** The tape list belongs to the character (or group) whose chat is open. */
@@ -2233,11 +2382,11 @@ function maskRanges(text, words) {
     for (const w of words) {
         const lw = w.toLowerCase();
         let i = low.indexOf(lw);
-        while (i !== -1) { hits.push([i, i + lw.length]); i = low.indexOf(lw, i + lw.length); }
+        while (i !== -1) { hits.push([i, i + lw.length, w]); i = low.indexOf(lw, i + lw.length); }
     }
     hits.sort((a, b) => a[0] - b[0]);
     const out = [];
-    for (const h of hits) { const l = out[out.length - 1]; if (l && h[0] <= l[1]) l[1] = Math.max(l[1], h[1]); else out.push([...h]); }
+    for (const h of hits) { const l = out[out.length - 1]; if (l && h[0] < l[1]) l[1] = Math.max(l[1], h[1]); else out.push([...h]); }
     return out;
 }
 
@@ -2310,6 +2459,26 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
         g.restore();
         return;
     }
+    if (tape.kind === 'ribbon') {
+        // grosgrain ribbon: fine ribs across, a satin sheen, swallow-tail cut ends
+        const nt = TH * 0.2;
+        const p = new Path2D();
+        p.moveTo(0, 0); p.lineTo(TW, 0); p.lineTo(TW - nt, TH / 2); p.lineTo(TW, TH); p.lineTo(0, TH); p.lineTo(nt, TH / 2); p.closePath();
+        g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = TH * 0.18; g.shadowOffsetY = TH * 0.06;
+        g.fillStyle = tape.base; g.fill(p);
+        g.shadowColor = 'transparent';
+        g.save(); g.clip(p);
+        g.fillStyle = rgba(shadeHex(tape.base, -0.35), 0.16);
+        for (let x = 0; x < TW; x += Math.max(2, TH * 0.07)) g.fillRect(x, 0, Math.max(1, TH * 0.025), TH);
+        const sh = g.createLinearGradient(0, 0, 0, TH);
+        sh.addColorStop(0, 'rgba(255,255,255,.28)'); sh.addColorStop(0.35, 'rgba(255,255,255,.06)'); sh.addColorStop(0.5, 'rgba(255,255,255,.22)'); sh.addColorStop(0.65, 'rgba(0,0,0,.04)'); sh.addColorStop(1, 'rgba(0,0,0,.16)');
+        g.fillStyle = sh; g.fillRect(0, 0, TW, TH);
+        g.fillStyle = rgba(shadeHex(tape.base, 0.5), 0.55);
+        g.fillRect(0, TH * 0.1, TW, Math.max(1, TH * 0.03)); g.fillRect(0, TH * 0.87, TW, Math.max(1, TH * 0.03));
+        g.restore();
+        g.restore();
+        return;
+    }
     if (tape.kind === 'correction') {
         g.shadowColor = 'rgba(0,0,0,.16)'; g.shadowBlur = TH * 0.16; g.shadowOffsetY = TH * 0.05;
         roundPath(g, 0, 0, TW, TH, TH * 0.16);
@@ -2346,11 +2515,13 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
     g.fillStyle = tape.base;
     if (tape.pat === 'pastel') {
         const gr = g.createLinearGradient(0, 0, TW, TH * 0.4);
-        gr.addColorStop(0, '#f9d3c8'); gr.addColorStop(0.35, '#f3d6ea'); gr.addColorStop(0.7, '#d7e4f6'); gr.addColorStop(1, '#d9efe2');
+        const st = tape.grad || TAPE_GRADS.pastel;
+        st.forEach((c, k) => gr.addColorStop(k / (st.length - 1), c));
         g.fillStyle = gr;
     } else if (tape.pat === 'holo') {
         const gr = g.createLinearGradient(0, 0, TW, TH);
-        gr.addColorStop(0, '#f6d5f0'); gr.addColorStop(0.28, '#d3e2ff'); gr.addColorStop(0.52, '#d5f5ec'); gr.addColorStop(0.76, '#fbefd2'); gr.addColorStop(1, '#e7d7ff');
+        const st = tape.grad || TAPE_GRADS.holo;
+        st.forEach((c, k) => gr.addColorStop(k / (st.length - 1), c));
         g.fillStyle = gr;
     }
     g.fill(p2);
@@ -2409,6 +2580,58 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
             g.beginPath(); g.ellipse(x, TH / 2, TH * 0.06, TH * 0.09, 0, 0, Math.PI * 2); g.stroke();
             g.fillStyle = tape.ink; g.beginPath(); g.arc(x + sc * 0.7, TH / 2, TH * 0.018, 0, Math.PI * 2); g.fill();
         }
+    } else if (tape.pat === 'plain') {
+        // matte masking paper: soft crepe lines, nothing printed
+        for (let k = 0; k < TW / (TH * 0.05); k++) { g.globalAlpha = 0.4 + r() * 0.6; g.fillRect(r() * TW, 0, Math.max(1, TH * 0.012), TH); }
+        g.globalAlpha = 1;
+    } else if (tape.pat === 'grid') {
+        const sp = TH * 0.2, lw = Math.max(1, TH * 0.02);
+        for (let x = sp * 0.5; x < TW; x += sp) g.fillRect(x, 0, lw, TH);
+        for (let y = sp * 0.5; y < TH; y += sp) g.fillRect(0, y, TW, lw);
+    } else if (tape.pat === 'water') {
+        // watercolour: soft blooms of a deeper tone with darker rims
+        for (let k = 0; k < Math.max(3, TW / (TH * 0.7)); k++) {
+            const cx = r() * TW, cy = TH * (0.2 + r() * 0.6), rr = TH * (0.35 + r() * 0.45);
+            const gr = g.createRadialGradient(cx, cy, rr * 0.2, cx, cy, rr);
+            gr.addColorStop(0, rgba(tape.ink.startsWith('#') ? tape.ink : '#9fc2e6', 0.35)); gr.addColorStop(0.85, rgba(tape.ink.startsWith('#') ? tape.ink : '#9fc2e6', 0.55)); gr.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, rr * 1.3, rr, r() * 3, 0, Math.PI * 2); g.fill();
+        }
+    } else if (tape.pat === 'stitch') {
+        // running stitches along both long edges
+        g.strokeStyle = tape.ink; g.lineWidth = Math.max(1, TH * 0.05); g.lineCap = 'round';
+        g.setLineDash([TH * 0.14, TH * 0.1]);
+        for (const y of [TH * 0.2, TH * 0.8]) { g.beginPath(); g.moveTo(0, y); g.lineTo(TW, y); g.stroke(); }
+        g.setLineDash([]);
+    } else if (tape.pat === 'cherry') {
+        // pairs of cherries on a stem, a leaf on every other
+        const sp = TH * 0.62;
+        for (let row = 0, y = TH * 0.42; y < TH + sp; y += sp * 0.9, row++)
+            for (let x = (row % 2 ? sp / 2 : 0) + sp * 0.25, c = row; x < TW + sp; x += sp, c++) {
+                const cr = TH * 0.075;
+                g.strokeStyle = tape.leaf; g.lineWidth = Math.max(1, TH * 0.018);
+                g.beginPath(); g.moveTo(x - cr, y); g.quadraticCurveTo(x, y - TH * 0.18, x + cr * 0.6, y - TH * 0.22); g.moveTo(x + cr * 1.3, y + cr * 0.3); g.quadraticCurveTo(x + cr * 1.1, y - TH * 0.12, x + cr * 0.6, y - TH * 0.22); g.stroke();
+                if (c % 2) { g.fillStyle = tape.leaf; g.beginPath(); g.ellipse(x + cr * 1.6, y - TH * 0.21, cr * 0.9, cr * 0.4, -0.4, 0, Math.PI * 2); g.fill(); }
+                g.fillStyle = tape.ink;
+                g.beginPath(); g.arc(x - cr, y + cr * 0.2, cr, 0, Math.PI * 2); g.fill();
+                g.beginPath(); g.arc(x + cr * 1.3, y + cr * 0.5, cr, 0, Math.PI * 2); g.fill();
+                g.fillStyle = 'rgba(255,255,255,.55)';
+                g.beginPath(); g.arc(x - cr * 1.3, y - cr * 0.2, cr * 0.28, 0, Math.PI * 2); g.fill();
+            }
+    } else if (tape.pat === 'foil') {
+        // metallic foil: a bright band of light and fine brushed lines
+        const gr = g.createLinearGradient(0, 0, TW, TH);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.42, tape.ink); gr.addColorStop(0.5, 'rgba(255,255,255,.85)'); gr.addColorStop(0.58, tape.ink); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, TW, TH);
+        g.fillStyle = 'rgba(0,0,0,.06)';
+        for (let y = 0; y < TH; y += Math.max(2, TH * 0.06)) g.fillRect(0, y, TW, 1);
+    } else if (tape.pat === 'tartan') {
+        // a tartan: wide soft bands both ways, a thin bright thread through them
+        const sp = TH * 0.5;
+        for (let x = 0; x < TW; x += sp) g.fillRect(x, 0, sp * 0.42, TH);
+        for (let y = 0; y < TH; y += sp) g.fillRect(0, y, TW, sp * 0.42);
+        g.fillStyle = tape.ink2;
+        for (let x = sp * 0.2; x < TW; x += sp) g.fillRect(x, 0, Math.max(1, TH * 0.03), TH);
+        for (let y = sp * 0.2; y < TH; y += sp) g.fillRect(0, y, TW, Math.max(1, TH * 0.03));
     } else if (tape.pat === 'gingham') {
         const sp = TH * 0.36, bw = TH * 0.18;
         for (let x = 0; x < TW; x += sp) g.fillRect(x, 0, bw, TH);
@@ -2471,7 +2694,8 @@ function heartPath(g, x, y, s) {
 function drawTape(g, x, top, w, h, seed, tape) {
     const r = seeded(seed);
     const flat = tape.kind === 'correction' || tape.kind === 'mosaic' || tape.kind === 'sticker' || tape.kind === 'highlighter';
-    const padL = h * (flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04), padR = h * (flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04);
+    const pad = () => h * (tape.kind === 'ribbon' ? 0.24 : flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04);
+    const padL = pad(), padR = pad();
     const TW = w + padL + padR;
     const tilt = tape.kind === 'marker' ? (r() - 0.5) * 0.02 : flat ? 0 : (r() - 0.5) * 0.05;
     drawStrip(g, x - padL + TW / 2, top + h / 2, TW, h, tilt, tape, seed);
@@ -2499,10 +2723,10 @@ function maskContext(g) {
         this.save();
         this.shadowColor = 'transparent';
         this.globalAlpha = 1;   // a tape never lets the name show through (typewriter ink fades lines)
-        for (const [a, b] of ranges) {
+        for (const [a, b, word] of ranges) {
             const sx = x0 + this.measureText(str.slice(0, a)).width * scale;
             const w = this.measureText(str.slice(a, b)).width * scale;
-            drawTape(this, sx, top, w, fs * 1.2, Math.round(sx * 7 + y * 13 + a * 31), this.__stbsTape || MASK_TAPES[0]);
+            drawTape(this, sx, top, w, fs * 1.2, Math.round(sx * 7 + y * 13 + a * 31), this.__stbsTapeOf?.(word) || this.__stbsTape || MASK_TAPES[0]);
         }
         this.restore();
     };
@@ -2518,7 +2742,9 @@ function armMasks(g) {
     const s = settings();
     migrateTape(s);
     g.__stbsWords = maskWords();
-    g.__stbsTape = MASK_TAPES[s.cardMaskTape] || MASK_TAPES[0];
+    const memo = new Map();
+    g.__stbsTapeOf = (word) => { const k = String(word || '').toLowerCase(); if (!memo.has(k)) memo.set(k, tapeOfWord(k)); return memo.get(k); };
+    g.__stbsTape = tapeOfWord('');
 }
 
 /** CSS look of a tape for its button. */
@@ -2529,8 +2755,16 @@ function tapeSwatch(t) {
     if (t.pat === 'hearts') return `radial-gradient(circle, ${t.ink} 22%, transparent 26%) 0 0 / 7px 7px, ${t.base}`;
     if (t.pat === 'flowers') return `radial-gradient(circle, ${t.ink} 22%, transparent 26%) 0 0 / 8px 8px, radial-gradient(circle, ${t.ink2} 20%, transparent 24%) 4px 4px / 8px 8px, ${t.base}`;
     if (t.pat === 'stars') return `radial-gradient(circle, ${t.ink} 12%, transparent 16%) 1px 2px / 6px 5px, ${t.base}`;
-    if (t.pat === 'pastel') return 'linear-gradient(100deg, #f9d3c8, #f3d6ea, #d7e4f6, #d9efe2)';
-    if (t.pat === 'holo') return 'repeating-linear-gradient(120deg, rgba(255,255,255,.5) 0 1px, transparent 1px 5px), linear-gradient(120deg, #f6d5f0, #d3e2ff, #d5f5ec, #fbefd2, #e7d7ff)';
+    if (t.pat === 'pastel') return `linear-gradient(100deg, ${(t.grad || TAPE_GRADS.pastel).join(', ')})`;
+    if (t.pat === 'holo') return `repeating-linear-gradient(120deg, rgba(255,255,255,.5) 0 1px, transparent 1px 5px), linear-gradient(120deg, ${(t.grad || TAPE_GRADS.holo).join(', ')})`;
+    if (t.pat === 'plain') return `repeating-linear-gradient(90deg, ${t.ink} 0 1px, transparent 1px 4px), ${t.base}`;
+    if (t.pat === 'grid') return `repeating-linear-gradient(0deg, ${t.ink} 0 1px, transparent 1px 5px), repeating-linear-gradient(90deg, ${t.ink} 0 1px, transparent 1px 5px), ${t.base}`;
+    if (t.pat === 'water') return `radial-gradient(circle at 30% 40%, ${t.ink} 0 30%, transparent 55%), radial-gradient(circle at 75% 65%, ${t.ink} 0 25%, transparent 50%), ${t.base}`;
+    if (t.pat === 'stitch') return `linear-gradient(90deg, ${t.ink} 50%, transparent 50%) 0 22% / 6px 2px repeat-x, linear-gradient(90deg, ${t.ink} 50%, transparent 50%) 0 78% / 6px 2px repeat-x, ${t.base}`;
+    if (t.pat === 'cherry') return `radial-gradient(circle, ${t.ink} 30%, transparent 34%) 0 0 / 9px 9px, ${t.base}`;
+    if (t.pat === 'foil') return `linear-gradient(120deg, ${t.base} 20%, #fff8e0 50%, ${t.base} 80%)`;
+    if (t.pat === 'tartan') return `repeating-linear-gradient(0deg, ${t.ink} 0 4px, transparent 4px 9px), repeating-linear-gradient(90deg, ${t.ink} 0 4px, transparent 4px 9px), ${t.base}`;
+    if (t.kind === 'ribbon') return `repeating-linear-gradient(90deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px), linear-gradient(180deg, rgba(255,255,255,.3), transparent 45%, rgba(0,0,0,.15)), ${t.base}`;
     if (t.pat === 'lace') return `radial-gradient(circle at 50% 0, transparent 2px, ${t.ink} 2.5px, transparent 3.2px) 0 0 / 6px 6px, ${t.base}`;
     if (t.kind === 'highlighter') return t.base;
     if (t.kind === 'mosaic') return 'conic-gradient(#8a8a8a 25%, #c4c4c4 0 50%, #a2a2a2 0 75%, #d6d6d6 0) 0 0 / 8px 8px';
@@ -2539,6 +2773,8 @@ function tapeSwatch(t) {
 }
 
 /** The "이름 가리기" box for every card editor. */
+const TAPE_COLORS = ['#e8a0ad', '#f2c48d', '#efe08a', '#a9d1a0', '#9cc7e6', '#b7a6e0', '#d9c3a5', '#8b8f99', '#2f3858', '#c84a5c'];
+let maskTarget = '';      // '' = the card's tape (every name); a word = that name's own tape
 function maskSectionHtml() {
     const s = settings();
     migrateTape(s);
@@ -2551,29 +2787,76 @@ function maskSectionHtml() {
         <div class="stbs-cx-h">이름 가리기 <span class="stbs-dim">테이프 · ${esc(who)} 전용</span></div>
         <input id="stbs-card-mask" class="text_pole" placeholder="가릴 이름 (쉼표로 여러 개)" value="${esc(currentMasks())}">
         ${names.length ? `<div class="stbs-mask-sugg">${names.map(n => `<button type="button" class="stbs-chip" data-mask-add="${esc(n)}"><i class="fa-solid fa-plus"></i> ${esc(n)}</button>`).join('')}</div>` : ''}
-        <div class="stbs-tape-grid">${MASK_TAPES.map((t, k) => `<button type="button" class="stbs-cx-tint ${k === (s.cardMaskTape || 0) ? 'active' : ''}" data-tape="${k}"><span class="stbs-tape-sw" style="background:${tapeSwatch(t)}" data-kind="${t.kind}"></span><b>${t.name}</b></button>`).join('')}</div>
-        <div class="stbs-hint">적은 단어만 테이프로 덮고, 뒤에 붙은 은·는·이·가는 그대로 둬요. 목록은 캐릭터마다 따로 기억해요.</div>
+        <div class="stbs-mask-tapes">${maskTapesHtml()}</div>
+        <div class="stbs-hint">적은 단어만 테이프로 덮고, 뒤에 붙은 은·는·이·가는 그대로 둬요. 이름을 골라 그 이름만 다른 테이프·색을 줄 수 있어요. 목록은 캐릭터마다 따로 기억해요.</div>
     </section>`;
+}
+/** Who the tape below is for, the tapes, and the colour row. */
+function maskTapesHtml() {
+    const words = maskWords();
+    if (maskTarget && !words.some(w => w.toLowerCase() === maskTarget)) maskTarget = '';
+    const cur = tapePick(maskTarget);
+    const sw = (word) => { const p = tapePick(word); return tapeSwatch(colorTape(MASK_TAPES[p.idx], p.color)); };
+    const targets = words.length ? `<div class="stbs-cx-h">어느 이름에? <span class="stbs-dim">이름마다 테이프를 따로 쓸 수 있어요</span></div>
+        <div class="stbs-mask-targets">
+            <button type="button" class="stbs-mask-target ${maskTarget ? '' : 'active'}" data-mask-target=""><i class="stbs-tape-sw" style="background:${sw('')}"></i><b>모든 이름</b></button>
+            ${words.slice(0, 12).map(w => { const k = w.toLowerCase(); const own = tapePick(k).own; return `<button type="button" class="stbs-mask-target ${maskTarget === k ? 'active' : ''} ${own ? 'own' : ''}" data-mask-target="${esc(k)}"><i class="stbs-tape-sw" style="background:${sw(k)}"></i><b>${esc(w)}</b>${own ? '<small>따로</small>' : ''}</button>`; }).join('')}
+        </div>` : '';
+    const grid = `<div class="stbs-tape-grid">${MASK_TAPES.map((t, k) => `<button type="button" class="stbs-cx-tint ${k === cur.idx ? 'active' : ''}" data-tape="${k}"><span class="stbs-tape-sw" style="background:${tapeSwatch(colorTape(t, k === cur.idx ? cur.color : ''))}" data-kind="${t.kind}"></span><b>${t.name}</b></button>`).join('')}</div>`;
+    const noColor = MASK_TAPES[cur.idx].kind === 'mosaic';
+    const color = `<div class="stbs-cx-h">테이프 색 <span class="stbs-dim">${noColor ? '모자이크는 색이 없어요' : cur.color ? '내가 고른 색' : '테이프 원래 색'}</span></div>
+        <div class="stbs-tape-colors ${noColor ? 'off' : ''}">
+            <button type="button" class="stbs-tape-color ${cur.color ? '' : 'active'}" data-tape-color="" title="원래 색"><i class="fa-solid fa-rotate-left"></i></button>
+            ${TAPE_COLORS.map(c => `<button type="button" class="stbs-tape-color ${cur.color === c ? 'active' : ''}" data-tape-color="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+            <label class="stbs-tape-color stbs-tape-pick ${cur.color && !TAPE_COLORS.includes(cur.color) ? 'active' : ''}" title="직접 고르기"><input type="color" value="${cur.color || '#e8a0ad'}" data-tape-pick><i class="fa-solid fa-eye-dropper"></i></label>
+        </div>
+        ${maskTarget && cur.own ? '<div class="stbs-cx-reset"><button type="button" class="stbs-chip" data-mask-unown><i class="fa-solid fa-link"></i> 이 이름도 "모든 이름" 테이프 쓰기</button></div>' : ''}`;
+    return targets + color + grid;
 }
 function bindMaskSection(body, redraw) {
     const s = settings();
     const inp = body.querySelector('#stbs-card-mask');
     if (!inp) return;
-    const later = debounce(redraw, 150);
+    const box = body.querySelector('.stbs-mask-tapes');
+    const repaint = () => { if (box) box.innerHTML = maskTapesHtml(); };
+    const later = debounce(() => { repaint(); redraw(); }, 150);
     inp.addEventListener('input', (e) => { e.stopPropagation(); setCurrentMasks(inp.value); later(); });
     body.querySelectorAll('[data-mask-add]').forEach(b => b.addEventListener('click', (e) => {
         e.stopPropagation();
         const w = b.dataset.maskAdd;
         if (!maskWords(inp.value).includes(w)) inp.value = inp.value.trim() ? `${inp.value.replace(/[,\s]+$/, '')}, ${w}` : w;
         setCurrentMasks(inp.value);
-        b.remove(); redraw();
+        b.remove(); repaint(); redraw();
     }));
-    body.querySelectorAll('[data-tape]').forEach(b => b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        s.cardMaskTape = Number(b.dataset.tape); saveSettings();
-        body.querySelectorAll('[data-tape]').forEach(x => x.classList.toggle('active', x === b));
-        redraw();
-    }));
+    // set the tape / colour of the chosen target (every name, or one name)
+    const setPick = (patch) => {
+        if (!maskTarget) {
+            if ('tape' in patch) s.cardMaskTape = patch.tape;
+            if ('color' in patch) s.cardMaskColor = patch.color;
+        } else {
+            const map = maskStyles();
+            const was = map[maskTarget] || {};
+            const now = { ...was, ...patch };
+            // picking a new tape for one name starts from that tape's own colour
+            if ('tape' in patch && !('color' in patch)) now.color = was.tape === undefined && isHex(was.color) ? was.color : '';
+            map[maskTarget] = now;
+        }
+        saveSettings(); repaint(); redraw();
+    };
+    box?.addEventListener('click', (e) => {
+        const tg = e.target.closest('[data-mask-target]');
+        if (tg) { e.stopPropagation(); maskTarget = tg.dataset.maskTarget; repaint(); return; }
+        const tp = e.target.closest('[data-tape]');
+        if (tp) { e.stopPropagation(); setPick({ tape: Number(tp.dataset.tape) }); return; }
+        const tc = e.target.closest('[data-tape-color]');
+        if (tc) { e.stopPropagation(); setPick({ color: tc.dataset.tapeColor }); return; }
+        if (e.target.closest('[data-mask-unown]')) { e.stopPropagation(); delete maskStyles()[maskTarget]; saveSettings(); repaint(); redraw(); }
+    });
+    const pickLater = debounce((v) => setPick({ color: v }), 120);
+    box?.addEventListener('input', (e) => {
+        const pk = e.target.closest('[data-tape-pick]');
+        if (pk) { e.stopPropagation(); if (isHex(pk.value)) pickLater(pk.value); }
+    });
 }
 
 // ---- shared pieces for every card design
@@ -2675,6 +2958,18 @@ function quoteBlocks(main, sub, transFirst) {
     return out;
 }
 
+/**
+ * v1.23: leading that follows the measure. Big display lines (few letters per line) read better a
+ * little tighter, long lines need a little more air to find the next line (Dyson 2004; Rello et al.
+ * 2016; common display-type practice). 1 when 글 다듬기 is off.
+ */
+function leadFor(cpl) {
+    if (!LOOK.balance || !isFinite(cpl)) return 1;
+    if (cpl <= 9) return 0.93;
+    if (cpl <= 20) return 0.93 + (cpl - 9) / 11 * 0.07;
+    return Math.min(1.05, 1 + (cpl - 20) / 14 * 0.05);
+}
+
 function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 60, min = 22, lh = 1.6, subScale = 0.72, gap = 56, para = 0.55, prep = (s) => s }) {
     main = toMarks(String(main || '').trim()); sub = toMarks(String(sub || '').trim());
     // the size / line gap picked under 꾸미기
@@ -2694,7 +2989,7 @@ function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 6
     const measure = (size) => {
         const laid = blocks.map((bk) => {
             const small = bk.small;
-            const fs = Math.round(size * (small ? subScale : 1)), l = fs * lh;
+            const fs = Math.round(size * (small ? subScale : 1)), l = fs * lh * leadFor(maxW / fs);
             g.font = font(fs, small);
             const lines = wrapLines(g, prep(bk.txt), maxW);
             const h = lines.reduce((a, x) => a + (x === '' ? l * para : l), 0);
@@ -2761,7 +3056,9 @@ function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justif
             if (MK_RE.test(l) || st.b || st.h || st.u || st.c) { y = drawStyledLine(g, l, st, b, { x, y, w, align, color, subColor, font, onLine }); return; }
             const last = j === b.lines.length - 1 || b.lines[j + 1] === '';
             const lw = g.measureText(l).width;
-            const lx = align === 'center' ? x + (w - lw) / 2 : align === 'right' ? x + w - lw : x;
+            // v1.23 hanging punctuation: an opening quote sits in the margin, so the letters line up (optical margin)
+            const hang = LOOK.balance && align === 'left' && /^[“"「『‘'(]/.test(l) ? g.measureText(l[0]).width * 0.85 : 0;
+            const lx = (align === 'center' ? x + (w - lw) / 2 : align === 'right' ? x + w - lw : x) - hang;
             const base = y + b.lh / 2 + b.fs * 0.36;
             onLine?.(b, lx, y, lw, base);
             g.font = font(b.fs, b.small);
@@ -2773,7 +3070,7 @@ function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justif
             if (!b.small && LOOK.mark !== 'none') { paintMark(g, LOOK.mark, spread ? x : lx, spread ? w : lw, base, b.fs); g.font = font(b.fs, b.small); g.fillStyle = color; }
             // justify like a book, but never with holes wider than about one letter
             if (spread) {
-                let cx = x;
+                let cx = x - hang;
                 for (const s of words) { g.fillText(s, cx, base); cx += g.measureText(s).width + sp; }
             } else g.fillText(l, lx, base);
             y += b.lh;
@@ -3265,7 +3562,9 @@ function cardPoster(g, W, H, I, t, A) {
 
 // ---- v1.19 · the look of a card: font, size, line gap, alignment, highlight style, background pattern, own colours
 
-const CARD_STYLE_DEFAULT = Object.freeze({ font: 'theme', size: 100, gap: 'normal', align: 'auto', mark: 'auto', tex: 'none' });
+const CARD_STYLE_DEFAULT = Object.freeze({ font: 'theme', size: 100, gap: 'normal', align: 'auto', mark: 'auto', tex: 'none', tune: 'on' });
+/** v1.23 "글 다듬기": balanced line breaks, leading that follows the line length, hanging quotes, readable colours. */
+const CARD_TUNES = { on: '다듬기', off: '그대로' };
 /** Fonts already on the device (no web fonts are downloaded): the first one found is used. */
 const CARD_FONTS = {
     sans: { name: '고딕', generic: 'sans-serif', list: ['Pretendard', 'Pretendard Variable', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', 'NanumGothic', 'Nanum Gothic'] },
@@ -3279,7 +3578,7 @@ const CARD_MARKS = { auto: '디자인대로', none: '없음', marker: '형광펜
 const CARD_TEXES = { none: '없음', paper: '종이결', grid: '모눈', lines: '줄노트', dots: '도트', glow: '빛 번짐' };
 
 /** Options of the card being drawn right now (set by drawCardAt; read by fitQuote, drawLaid and bgTex). */
-const LOOK = { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, rnd: Math.random };
+const LOOK = { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, rnd: Math.random };
 /** The colour for [[포인트 색]] words: the design's own accent, kept readable on its background. */
 function accentOf(t) {
     let c = t.mark || t.stamp || t.margin || t.moon || (t.dark ? '#ffcf7a' : '#d9622b');
@@ -3293,7 +3592,7 @@ function accentOf(t) {
     }
     return c;
 }
-function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, accent: '', rnd: seeded(5) }); }
+function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, accent: '', rnd: seeded(5) }); }
 
 function cardStyleOf(s) {
     const st = { ...CARD_STYLE_DEFAULT, ...(s.cardStyle && typeof s.cardStyle === 'object' ? s.cardStyle : {}) };
@@ -3302,6 +3601,7 @@ function cardStyleOf(s) {
     if (!CARD_ALIGNS[st.align]) st.align = 'auto';
     if (!CARD_MARKS[st.mark]) st.mark = 'auto';
     if (!CARD_TEXES[st.tex]) st.tex = 'none';
+    if (!CARD_TUNES[st.tune]) st.tune = 'on';
     if (typeof st.font !== 'string' || !(st.font === 'theme' || CARD_FONTS[st.font] || st.font.startsWith('page:'))) st.font = 'theme';
     s.cardStyle = st;
     return st;
@@ -3404,9 +3704,33 @@ function customTint(key, base, c) {
         case 'typewriter': Object.assign(t, { paper: bg, bg: shadeHex(bg, -0.55), darkBg: true, line: mixHex(fg, bg, 0.75), clip: '#b9bcc2' }); break;
         case 'music': Object.assign(t, { g: [mixHex(bg, acc, 0.35), shadeHex(bg, -0.35), shadeHex(bg, -0.7)], dark: true }); break;
         case 'night': Object.assign(t, { g: [shadeHex(bg, -0.6), shadeHex(bg, -0.3), bg, mixHex(bg, acc, 0.5)], fg: c.fg || '#ffffff', sub: mixHex(c.fg || '#ffffff', bg, 0.3), moon: acc, hill: shadeHex(bg, -0.7), dark: true }); break;
+        case 'arch': Object.assign(t, { paper: bg, bg: acc, mark: acc, wallInk: lumHex(acc) > 0.45 ? '#2a241d' : '#fff6ee', darkBg: lumHex(acc) < 0.2 }); break;
+        case 'film': Object.assign(t, { paper: bg, bg: '#141210', hole: '#2c2824', mark: acc, date: acc, dark: true }); break;
+        case 'libcard': Object.assign(t, { paper: bg, bg: deeper, rule: mixHex(acc, bg, 0.75), stamp: acc, darkBg: dark }); break;
+        case 'postcard': Object.assign(t, { paper: bg, bg: deeper, mark2: mixHex(acc, bg, 0.5), rule: mixHex(fg, bg, 0.85), darkBg: dark }); break;
         case 'sns': Object.assign(t, { card: dark ? mixHex(bg, '#ffffff', 0.08) : '#ffffff', bg: deeper, darkBg: dark, bloom: acc, dark }); break;
     }
     return t;
+}
+/**
+ * v1.23 readable colours: the quote needs about 4.5 : 1 against the paper it sits on and the small
+ * print about 3 : 1 (WCAG 2 contrast). A colour that falls short is pushed toward black or white,
+ * keeping its hue, only as far as needed. Designs drawn on pictures/gradients are left alone.
+ */
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || ''));
+function contrastHex(a, b) { const L1 = lumHex(a), L2 = lumHex(b); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); }
+function pushContrast(c, bg, min) {
+    if (!isHex(c) || !isHex(bg) || contrastHex(c, bg) >= min) return c;
+    const toward = contrastHex('#000000', bg) >= contrastHex('#ffffff', bg) ? '#000000' : '#ffffff';
+    for (let k = 0.06; k < 1; k += 0.06) { const d = mixHex(c, toward, k); if (contrastHex(d, bg) >= min) return d; }
+    return toward;
+}
+const TEXT_SURFACE = { letter: 'paper', cover: 'paper', diary: 'paper', memo: 'note', ticket: 'paper', receipt: 'paper', chat: 'bubble', manuscript: 'paper', typewriter: 'paper', sns: 'card', underline: 'bg', page: 'bg', minimal: 'bg', magazine: 'bg', polaroid: 'bg', poster: 'bg', arch: 'paper', poem: 'bg', film: 'paper', libcard: 'paper', swiss: 'bg', postcard: 'paper' };
+function readableTint(layoutKey, t) {
+    const surf = t[TEXT_SURFACE[layoutKey]];
+    if (!isHex(surf)) return t;
+    const fg = pushContrast(t.fg, surf, 4.5), sub = pushContrast(t.sub, surf, 3);
+    return fg === t.fg && sub === t.sub ? t : { ...t, fg, sub };
 }
 /** The colour set to draw with: a design's own, or "내 색" (index -1). */
 function tintOf(layoutKey, idx, custom) {
@@ -3959,9 +4283,9 @@ function cardManuscript(g, W, H, I, t, A) {
         // names under tape, square by square
         if (words.length) {
             const str = row.join('');
-            for (const [a, b] of maskRanges(str, words)) {
+            for (const [a, b, word] of maskRanges(str, words)) {
                 const ax = x0 + Math.min(a, cols - 1) * cell, bx = x0 + Math.min(b, cols) * cell;
-                drawTape(g, ax + cell * 0.08, y + cell * 0.12, bx - ax - cell * 0.16, cell * 0.76, Math.round(ax * 7 + y * 13), g.__stbsTape || MASK_TAPES[0]);
+                drawTape(g, ax + cell * 0.08, y + cell * 0.12, bx - ax - cell * 0.16, cell * 0.76, Math.round(ax * 7 + y * 13), g.__stbsTapeOf?.(word) || g.__stbsTape || MASK_TAPES[0]);
             }
         }
     });
@@ -4234,7 +4558,250 @@ function cardSns(g, W, H, I, t, A) {
     if (I.show.fox) foxStamp(g, W - 70, H - 64, 22);
 }
 
-const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, magazine: cardMagazine, cover: cardCover, letter: cardLetter, diary: cardDiary, polaroid: cardPolaroid, memo: cardMemo, ticket: cardTicket, receipt: cardReceipt, glass: cardGlass, lock: cardLock, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster, manuscript: cardManuscript, typewriter: cardTypewriter, music: cardMusic, night: cardNight, sns: cardSns };
+// ---- v1.23 designs. Built on the findings in the v1.23 notes: generous margins (about a tenth of the
+// width or more), one accent colour against quiet neutrals, a modular type scale (≈1.25 steps) so the
+// quote clearly leads and the small print follows, text placed a little above the middle (optical
+// centre), and every element hung on the same few grid lines.
+
+/** Small spaced-out label (title, chapter …), left / centre / right. */
+function capsLabel(g, s, x, y, { align = 'left', size = 22, color, font, spacing = 5, maxW = 900, weight = 600 }) {
+    if (!s) return 0;
+    g.save();
+    g.fillStyle = color; g.font = `${weight} ${size}px ${font}`;
+    if ('letterSpacing' in g) g.letterSpacing = `${spacing}px`;
+    const str = fitText(g, String(s), maxW);
+    const w = g.measureText(str).width;
+    g.fillText(str, align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, y);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+    g.restore();
+    return w;
+}
+/** A small four-point star / diamond ornament. */
+function ornament(g, cx, cy, s, color) { g.save(); g.fillStyle = color; sparkle(g, cx, cy, s); g.restore(); }
+
+/** 아치: a paper arch window on a coloured wall — calm, centred, lots of air. */
+function cardArch(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const ui = I.ui, AX = 116, AW = W - AX * 2, R = AW / 2;
+    const foot = 150, AY = Math.max(96, Math.round(H * 0.075)), AH = H - AY - foot;
+    const arch = () => { g.beginPath(); g.moveTo(AX, AY + AH); g.lineTo(AX, AY + R); g.arc(AX + R, AY + R, R, Math.PI, 0); g.lineTo(AX + AW, AY + AH); g.closePath(); };
+    g.save(); g.shadowColor = 'rgba(0,0,0,.16)'; g.shadowBlur = 40; g.shadowOffsetY = 14; g.fillStyle = t.paper; arch(); g.fill(); g.restore();
+    g.save(); arch(); g.clip(); bgTex(g, AX, AY, AW, AH, false); g.restore();
+    // a hairline inside the arch, the way a window frame has a reveal
+    const ins = 22;
+    g.strokeStyle = rgba(t.mark, 0.45); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(AX + ins, AY + AH - ins); g.lineTo(AX + ins, AY + R); g.arc(AX + R, AY + R, R - ins, Math.PI, 0); g.lineTo(AX + AW - ins, AY + AH - ins); g.closePath(); g.stroke();
+    g.textBaseline = 'alphabetic';
+    const M = AX + 84, maxW = W - M * 2;
+    ornament(g, W / 2, AY + Math.min(R * 0.55, 170), 18, t.mark);
+    const top = AY + Math.min(R * 0.55, 170) + 70;
+    const hasWho = I.show.who && I.who;
+    const signH = hasWho ? 96 : 0;
+    const bottom = AY + AH - 70;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top - signH, max: 58, min: 22, lh: 1.75, subScale: 0.7, gap: 46 });
+    let y = top + Math.max(0, bottom - top - signH - m.total) * 0.44;
+    y = drawLaid(g, m, { x: M, y, w: maxW, align: 'center', color: t.fg, subColor: t.sub, font,
+        divider: (dy) => ornament(g, W / 2, dy, 7, t.mark) });
+    if (hasWho) { g.fillStyle = t.mark; g.fillRect(W / 2 - 18, y + 30, 36, 2); capsLabel(g, I.who, W / 2, y + 80, { align: 'center', size: 26, color: t.fg, font: ui, spacing: 3, maxW }); }
+    // the wall below: title on the left, chapter / page on the right
+    const fy = H - foot / 2 + 10;
+    capsLabel(g, I.title, AX, fy, { size: 22, color: t.wallInk, font: ui, spacing: 5, maxW: AW / 2 - 20 });
+    const right = [I.show.chapter && I.chapter, I.show.page && I.page ? `p. ${I.page}` : ''].filter(Boolean).join('  ·  ');
+    capsLabel(g, right, AX + AW - (I.show.fox ? 56 : 0), fy, { align: 'right', size: 22, color: t.wallInk, font: ui, spacing: 2, maxW: AW / 2 - 70, weight: 500 });
+    if (I.show.fox) foxStamp(g, AX + AW - 20, fy - 8, 22);
+}
+
+/** 시집: a poetry book page — a narrow measure, a wide left margin, a single ornament. */
+function cardPoem(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.dark);
+    const ui = I.ui;
+    // golden-section margins: inner 1/φ² of the width, the text measure about 62 % of the page
+    const M = Math.round(W * 0.2), maxW = Math.round(W * 0.62);
+    g.textBaseline = 'alphabetic';
+    const headY = Math.max(120, Math.round(H * 0.1));
+    capsLabel(g, I.title, M, headY, { size: 22, color: t.sub, font: ui, spacing: 6, maxW });
+    if (I.show.chapter && I.chapter) { g.fillStyle = t.fg; g.font = `600 34px ${I.read}`; g.fillText(fitText(g, I.chapter, maxW), M, headY + 64); }
+    const top = headY + (I.show.chapter && I.chapter ? 150 : 90), bottom = H - Math.max(150, Math.round(H * 0.12));
+    const hasWho = I.show.who && I.who, whoH = hasWho ? 80 : 0;
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top - whoH, max: 50, min: 22, lh: 1.95, subScale: 0.78, gap: 54, para: 0.9 });
+    let y = top + Math.max(0, bottom - top - whoH - m.total) * 0.4;
+    // a thin accent rule alongside the stanza
+    const y0 = y;
+    y = drawLaid(g, m, { x: M, y, w: maxW, color: t.fg, subColor: t.sub, font,
+        divider: (dy) => { ornament(g, M + 8, dy, 6, t.mark); } });
+    g.fillStyle = t.mark; g.fillRect(M - 46, y0 + 14, 3, Math.max(40, Math.min(y - y0 - 28, 220)));
+    if (hasWho) { g.fillStyle = t.sub; g.font = `italic 28px ${I.read}`; const s = `— ${I.who}`; g.fillText(fitText(g, s, maxW), M + maxW - Math.min(maxW, g.measureText(s).width), y + 54); }
+    const fy = H - Math.max(84, Math.round(H * 0.06));
+    if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `24px ${ui}`; const p = String(I.page); g.fillText(p, (W - g.measureText(p).width) / 2, fy); }
+    if (I.show.fox) foxStamp(g, W - M * 0.6, fy - 8, 22);
+}
+
+/** 필름: one printed frame of a film strip — sprocket holes, frame numbers, a matte print inside. */
+function cardFilm(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    // the film base: a faint vertical grain
+    const r = seeded(I.seed + 5);
+    g.fillStyle = 'rgba(255,255,255,.025)';
+    for (let k = 0; k < 90; k++) g.fillRect(r() * W, 0, 1, H);
+    const SP = 96, hole = { w: 34, h: 50 };
+    g.fillStyle = t.hole;
+    for (const sx of [30, W - 30 - hole.w]) for (let y = 30; y < H - 30; y += 86) { roundPath(g, sx, y, hole.w, hole.h, 7); g.fill(); }
+    // edge print: frame numbers and little arrows in the strip colour
+    g.save(); g.fillStyle = t.mark; g.font = `700 20px ${I.ui}`; g.textBaseline = 'middle';
+    const fr = 10 + Math.floor(r() * 25);
+    for (let y = 120, k = 0; y < H - 60; y += 300, k++) {
+        g.save(); g.translate(W - 74, y); g.rotate(Math.PI / 2); g.fillText(`${fr + k}  ▸  ${fr + k}A`, 0, 0); g.restore();
+    }
+    g.restore();
+    // the print
+    const FX = SP, FW = W - SP * 2, FY = Math.max(110, Math.round(H * 0.08)), FH = H - FY * 2;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 24; g.fillStyle = t.paper; roundPath(g, FX, FY, FW, FH, 10); g.fill(); g.restore();
+    g.save(); roundPath(g, FX, FY, FW, FH, 10); g.clip(); bgTex(g, FX, FY, FW, FH, false);
+    // a soft vignette, like an old print
+    const vg = g.createRadialGradient(W / 2, FY + FH / 2, Math.min(FW, FH) * 0.35, W / 2, FY + FH / 2, Math.max(FW, FH) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(60,40,20,.14)');
+    g.fillStyle = vg; g.fillRect(FX, FY, FW, FH);
+    g.restore();
+    g.textBaseline = 'alphabetic';
+    const IN = 74, M = FX + IN, maxW = FW - IN * 2;
+    capsLabel(g, I.title, M, FY + 82, { size: 22, color: t.sub, font: I.ui, spacing: 5, maxW: maxW * 0.62 });
+    const d = cardDate(I);
+    capsLabel(g, `${String(d.getFullYear()).slice(2)}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`, M + maxW, FY + 82, { align: 'right', size: 24, color: t.date, font: 'ui-monospace, Menlo, monospace', spacing: 2, maxW: 260, weight: 700 });
+    const hasWho = I.show.who && I.who;
+    const top = FY + 150, bottom = FY + FH - (hasWho ? 150 : 100);
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 56, min: 22, lh: 1.72, subScale: 0.72, gap: 48 });
+    drawLaid(g, m, { x: M, y: top + Math.max(0, bottom - top - m.total) * 0.44, w: maxW, color: t.fg, subColor: t.sub, font,
+        divider: (dy) => { g.fillStyle = t.date; g.fillRect(M, dy - 1, 40, 3); } });
+    const fy = FY + FH - 62;
+    if (hasWho) { g.fillStyle = t.fg; g.font = `600 30px ${I.ui}`; g.fillText(fitText(g, I.who, maxW * 0.6), M, fy); }
+    const right = [I.show.chapter && I.chapter, I.show.page && I.page ? `p. ${I.page}` : ''].filter(Boolean).join(' · ');
+    if (right) { g.fillStyle = t.sub; g.font = `24px ${I.ui}`; const s = fitText(g, right, maxW * (hasWho ? 0.38 : 0.9) - (I.show.fox ? 60 : 0)); g.fillText(s, M + maxW - (I.show.fox ? 60 : 0) - g.measureText(s).width, fy); }
+    if (I.show.fox) foxStamp(g, M + maxW - 22, fy - 9, 22);
+}
+
+/** 도서 대출 카드: the card from a library book pocket — ruled rows, a date column, an ink stamp. */
+function cardLibcard(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const P = { x: 80, y: Math.max(80, Math.round(H * 0.06)) }; P.w = W - 160; P.h = H - P.y * 2;
+    g.save(); g.translate(W / 2, H / 2); g.rotate(-0.008); g.translate(-W / 2, -H / 2);
+    g.save(); g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 26; g.shadowOffsetY = 10; g.fillStyle = t.paper; g.fillRect(P.x, P.y, P.w, P.h); g.restore();
+    bgTex(g, P.x, P.y, P.w, P.h, false);
+    const ui = I.ui, IN = 56, X = P.x + IN, RW = P.w - IN * 2;
+    g.textBaseline = 'alphabetic';
+    // head: the card's own title in the accent ink, the book (title) and borrower (who)
+    capsLabel(g, '도서 대출 카드', X, P.y + 78, { size: 24, color: t.mark, font: ui, spacing: 8, maxW: RW / 2, weight: 700 });
+    capsLabel(g, `No. ${String(I.page || (I.seed % 900) + 100).padStart(4, '0')}`, X + RW, P.y + 78, { align: 'right', size: 22, color: t.sub, font: ui, spacing: 2, maxW: RW / 2, weight: 500 });
+    g.fillStyle = t.mark; g.fillRect(X, P.y + 100, RW, 3); g.fillRect(X, P.y + 108, RW, 1.5);
+    let hy = P.y + 160;
+    const field = (label, val) => {
+        g.fillStyle = t.sub; g.font = `600 22px ${ui}`; g.fillText(label, X, hy);
+        const lw = g.measureText(label).width + 18;
+        g.fillStyle = t.fg; g.font = `500 30px ${I.read}`; g.fillText(fitText(g, val || ' ', RW - lw), X + lw, hy);
+        g.fillStyle = t.rule; g.fillRect(X + lw - 6, hy + 12, RW - lw + 6, 2);
+        hy += 58;
+    };
+    field('서명', I.title || '이 책');
+    if (I.show.who && I.who) field('대출자', I.who);
+    if (I.show.chapter && I.chapter) field('장', I.chapter);
+    // table: a narrow date column and the writing column, rows ruled to the text
+    const TY = hy + 10, DW = 150, tx = X + DW + 26, maxW = RW - DW - 26 - 10;
+    g.fillStyle = t.sub; g.font = `700 20px ${ui}`; g.fillText('날짜', X + 10, TY + 30); g.fillText('한 줄', tx, TY + 30);
+    const top = TY + 64, bottom = P.y + P.h - 80;
+    const font = (fs) => `${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 44, min: 22, lh: 1.9, subScale: 0.84, gap: 0, para: 1 });
+    const L = m.laid[0].lh, fs0 = m.laid[0].fs;
+    g.fillStyle = t.mark; g.fillRect(X, TY + 44, RW, 2.5);
+    g.fillStyle = t.rule;
+    for (let ry = top + L; ry < P.y + P.h - 40; ry += L) g.fillRect(X, ry - L * 0.04, RW, 1.6);
+    g.fillRect(X + DW, TY, 2, P.y + P.h - 40 - TY);
+    drawLaid(g, m, { x: tx, y: top, w: maxW, color: t.fg, subColor: t.sub, font });
+    // the date, stamped into the first row in the accent ink, a little crooked
+    const d = cardDate(I);
+    g.save(); g.translate(X + DW / 2, top + L * 0.5); g.rotate(-0.06);
+    g.fillStyle = rgba(t.stamp, 0.85); g.font = `700 ${Math.min(26, Math.round(fs0 * 0.7))}px ui-monospace, Menlo, monospace`; g.textBaseline = 'middle';
+    const ds = `${String(d.getFullYear()).slice(2)}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    g.fillText(ds, -g.measureText(ds).width / 2, 0);
+    g.restore();
+    g.restore();
+    // a round "반납" ink stamp over the corner
+    g.save(); g.translate(W - 210, P.y + P.h - 170); g.rotate(-0.22);
+    g.strokeStyle = rgba(t.stamp, 0.7); g.fillStyle = rgba(t.stamp, 0.7); g.lineWidth = 4;
+    g.beginPath(); g.arc(0, 0, 74, 0, Math.PI * 2); g.stroke(); g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 62, 0, Math.PI * 2); g.stroke();
+    g.font = `800 34px ${ui}`; g.textBaseline = 'middle'; const st = '명대사'; g.fillText(st, -g.measureText(st).width / 2, -6);
+    g.font = `700 16px ${ui}`; const st2 = 'BOOK FOX'; g.fillText(st2, -g.measureText(st2).width / 2, 28);
+    g.restore();
+    if (I.show.fox) foxStamp(g, P.x + 40, P.y + P.h + Math.min(40, P.y / 2), 24);
+}
+
+/** 그리드: Swiss-style — a bold colour block, a big quote mark, everything on a strict grid. */
+function cardSwiss(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.dark);
+    const ui = I.ui, M = 96, col = (W - M * 2) / 12;
+    // the colour block: a tall bar on the first column and a disc that bleeds off the corner
+    g.fillStyle = t.mark;
+    g.fillRect(M, M, col * 1.2, Math.max(180, H * 0.2));
+    g.beginPath(); g.arc(W - M * 0.2, M * 0.2, Math.min(W, H) * 0.22, 0, Math.PI * 2); g.fill();
+    g.textBaseline = 'alphabetic';
+    const X = M + col * 2, maxW = W - M - X;
+    capsLabel(g, I.title, X, M + 30, { size: 22, color: t.fg, font: ui, spacing: 4, maxW: maxW * 0.6, weight: 700 });
+    if (I.show.chapter && I.chapter) capsLabel(g, I.chapter, X, M + 66, { size: 22, color: t.sub, font: ui, spacing: 1, maxW: maxW * 0.6, weight: 500 });
+    quoteMark(g, X - 6, M + 130, 110, t.mark);
+    const top = M + 290, bottom = H - M - 140;
+    const font = (fs, small) => `${small ? 400 : 700} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW, avail: bottom - top, max: 64, min: 22, lh: 1.5, subScale: 0.62, gap: 52 });
+    drawLaid(g, m, { x: X, y: top + Math.max(0, bottom - top - m.total) * 0.3, w: maxW, color: t.fg, subColor: t.sub, font,
+        divider: (dy) => { g.fillStyle = t.mark; g.fillRect(X, dy - 2, col, 4); } });
+    // foot: a full-width rule and three cells on the grid
+    const fy = H - M - 40;
+    g.fillStyle = t.fg; g.fillRect(M, fy - 50, W - M * 2, 3);
+    if (I.show.who && I.who) { g.fillStyle = t.fg; g.font = `700 28px ${ui}`; g.fillText(fitText(g, I.who, col * 6), X, fy); }
+    if (I.show.page && I.page) { g.fillStyle = t.sub; g.font = `600 24px ${ui}`; g.fillText(`P. ${I.page}`, M, fy); }
+    if (I.show.fox) foxStamp(g, W - M - 24, fy - 9, 24);
+}
+
+/** 엽서: a postcard — the message on the left, the address side with stamp and postmark on the right. */
+function cardPostcard(g, W, H, I, t, A) {
+    g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    bgTex(g, 0, 0, W, H, !!t.darkBg);
+    const P = { x: 70, y: Math.max(70, Math.round(H * 0.05)) }; P.w = W - 140; P.h = H - P.y * 2;
+    g.save(); g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 28; g.shadowOffsetY = 10; g.fillStyle = t.paper; g.fillRect(P.x, P.y, P.w, P.h); g.restore();
+    bgTex(g, P.x, P.y, P.w, P.h, false);
+    // airmail border
+    const bw = 14;
+    g.save(); g.beginPath(); g.rect(P.x, P.y, P.w, P.h); g.rect(P.x + bw, P.y + bw, P.w - bw * 2, P.h - bw * 2); g.clip('evenodd');
+    for (let k = -P.h, i = 0; k < P.w + P.h; k += 56, i++) { g.fillStyle = i % 2 ? t.mark : t.mark2; g.beginPath(); g.moveTo(P.x + k, P.y); g.lineTo(P.x + k + 28, P.y); g.lineTo(P.x + k + 28 - P.h, P.y + P.h); g.lineTo(P.x + k - P.h, P.y + P.h); g.closePath(); g.fill(); }
+    g.restore();
+    const ui = I.ui, IN = 64, X = P.x + IN, RW = P.w - IN * 2;
+    g.textBaseline = 'alphabetic';
+    // address strip at the top: "POST CARD", stamp, the To / From lines
+    capsLabel(g, 'POST CARD', X, P.y + 92, { size: 30, color: t.fg, font: ui, spacing: 10, maxW: RW * 0.5, weight: 700 });
+    const sw = 120, sh = 146;
+    postStamp(g, P.x + P.w - IN - sw, P.y + 52, sw, sh, t.mark, I.show.fox, I.seed);
+    let ay = P.y + 160;
+    g.font = `500 28px ${I.read}`;
+    const addr = (lab, v) => { g.fillStyle = t.sub; g.font = `600 22px ${ui}`; g.fillText(lab, X, ay); g.fillStyle = t.fg; g.font = `500 28px ${I.read}`; g.fillText(fitText(g, v, RW - sw - 140), X + 80, ay); g.fillStyle = t.rule; g.fillRect(X + 70, ay + 12, RW - sw - 110, 2); ay += 54; };
+    if (I.title) addr('To.', I.title);
+    if (I.show.who && I.who) addr('From.', I.who);
+    const top = Math.max(ay + 40, P.y + sh + 110), bottom = P.y + P.h - 110;
+    g.fillStyle = t.rule; g.fillRect(X, top - 36, RW, 2);
+    const font = (fs, small) => `${small ? 400 : 500} ${fs}px ${I.read}`;
+    const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: RW, avail: bottom - top, max: 52, min: 22, lh: 1.8, subScale: 0.76, gap: 44 });
+    drawLaid(g, m, { x: X, y: top + Math.max(0, bottom - top - m.total) * 0.42, w: RW, color: t.fg, subColor: t.sub, font,
+        divider: (dy) => { g.fillStyle = t.mark; g.fillRect(X, dy - 1, 40, 3); } });
+    const fy = P.y + P.h - 52;
+    const d = cardDate(I);
+    const foot = [`${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`, I.show.chapter && I.chapter, I.show.page && I.page ? `p. ${I.page}` : ''].filter(Boolean).join('  ·  ');
+    g.fillStyle = t.sub; g.font = `24px ${ui}`; g.fillText(fitText(g, foot, RW), X, fy);
+}
+
+const CARD_DRAW = { underline: cardUnderline, page: cardPage, minimal: cardMinimal, magazine: cardMagazine, cover: cardCover, letter: cardLetter, diary: cardDiary, polaroid: cardPolaroid, memo: cardMemo, ticket: cardTicket, receipt: cardReceipt, glass: cardGlass, lock: cardLock, subtitle: cardSubtitle, chat: cardChat, poster: cardPoster, manuscript: cardManuscript, typewriter: cardTypewriter, music: cardMusic, night: cardNight, sns: cardSns, arch: cardArch, poem: cardPoem, film: cardFilm, libcard: cardLibcard, swiss: cardSwiss, postcard: cardPostcard };
 
 /** Draw a card. info: text, trans, transFirst, who, chapter, title, page, time, hl, show, commu, seed; assets: thumb/full images. */
 /**
@@ -4255,10 +4822,12 @@ function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4
     final(hi);
 }
 
+const st0 = (info) => ({ ...CARD_STYLE_DEFAULT, ...(info.style || {}) });
 function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale = 1) {
     if (!CARD_LAYOUTS[layoutKey]) layoutKey = 'underline';
     const L = CARD_LAYOUTS[layoutKey];
-    const t = tintOf(layoutKey, tintIdx, info.custom);
+    let t = tintOf(layoutKey, tintIdx, info.custom);
+    if (st0(info).tune !== 'off') t = readableTint(layoutKey, t);
     FIT.fs = 0; FIT.cut = false; FIT.max = 0;
     const st = { ...CARD_STYLE_DEFAULT, ...(info.style || {}) };
     resetLook();
@@ -4268,6 +4837,7 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
         align: t.commu ? 'auto' : (CARD_ALIGNS[st.align] ? st.align : 'auto'),
         mark: t.commu ? 'none' : (st.mark === 'auto' || !CARD_MARKS[st.mark] ? (L.mark || 'none') : st.mark),
         tex: CARD_TEXES[st.tex] ? st.tex : 'none',
+        balance: st.tune !== 'off',
         hl: t.custom ? t.hl : (info.hl || '#ffe066'),
         fg: t.fg || '#222',
         dark: !!t.dark,
@@ -4509,6 +5079,9 @@ function lookPaneHtml(s) {
             <div class="stbs-cx-h">강조 <span class="stbs-dim">줄마다 칠하기 · 색은 형광펜 색(내 색이면 포인트 색)</span></div>${seg('mark', CARD_MARKS, st.mark)}
             <div class="stbs-cx-h">배경 무늬</div>${seg('tex', CARD_TEXES, st.tex)}
         </section>
+        <section class="stbs-cx-sec">
+            <div class="stbs-cx-h">글 다듬기 <span class="stbs-dim">줄 길이 고르게 · 외톨이 단어 막기 · 따옴표 내어쓰기 · 글자 대비</span></div>${seg('tune', CARD_TUNES, st.tune)}
+        </section>
         <div class="stbs-cx-reset"><button type="button" class="stbs-chip" data-look-reset><i class="fa-solid fa-rotate-left"></i> 꾸미기 처음으로</button></div>`;
 }
 function bindLookPane(body, s, redraw) {
@@ -4564,7 +5137,7 @@ function snapshotPreset(s, layout, name) {
         id: uid(), name: String(name || '').trim().slice(0, 20) || `프리셋 ${presetsOf(s).length + 1}`,
         layout, tint: s.cardTints[layout] ?? 0, ratio: s.cardRatio,
         style: { ...cardStyleOf(s) }, custom: { ...cardCustomOf(s) }, show: { ...s.cardShow },
-        tape: s.cardMaskTape || 0, transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', transFirst: !!s.cardTransFirst,
+        tape: s.cardMaskTape || 0, tapeColor: isHex(s.cardMaskColor) ? s.cardMaskColor : '', transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', transFirst: !!s.cardTransFirst,
     };
 }
 function applyPreset(s, p) {
@@ -4575,6 +5148,7 @@ function applyPreset(s, p) {
     if (p.custom) s.cardCustom = { ...p.custom };
     if (p.show) s.cardShow = { ...s.cardShow, ...p.show };
     if (Number.isInteger(p.tape) && MASK_TAPES[p.tape]) s.cardMaskTape = p.tape;
+    if ('tapeColor' in p) s.cardMaskColor = isHex(p.tapeColor) ? p.tapeColor : '';
     s.cardTransMode = p.transMode === 'inter' ? 'inter' : 'block';
     s.cardTransFirst = !!p.transFirst;
     s.cardFox = s.cardShow.fox;
