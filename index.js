@@ -46,7 +46,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.23.0';
+const VERSION = '1.23.1';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -1893,37 +1893,95 @@ function wrapStyled(g, text, maxW) {
     }
     return lines;
 }
+/**
+ * v1.23.1 line breaking for Korean, English, Japanese and Chinese.
+ * - Korean and English break between words (Hangul words stay whole, like CSS word-break: keep-all;
+ *   W3C "Requirements for Hangul Text Layout").
+ * - Japanese / Chinese have no spaces: a run is cut into words with the browser's own dictionary
+ *   (Intl.Segmenter, Unicode UAX #29), hiragana that follow a word (particles, okurigana) stay with it,
+ *   so lines break between phrases the way BudouX does, not in the middle of a word.
+ * - Kinsoku (W3C JLREQ / CLREQ): no line starts with a closing mark, 。、, a small kana or ー; no line
+ *   ends with an opening bracket. A 。、，． at the very end may hang into the margin (burasage).
+ */
+const CJK_RE = /[぀-ヿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]/;
+const HIRA_ONLY = /^[ぁ-ゟ]+$/;
+const NO_START = /^[、。，．,.!?！？:;：；…‥〜~ー々ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ」』）)】〕〉》］\]}｝”’"'%％・]/;
+const NO_END = /[「『（(【〔〈《［\[{｛“‘]$/;
+const HANG_RE = /[、。，．]$/;
+let segmenters = null;
+function cjkPieces(word) {
+    let parts;
+    try {
+        segmenters ||= { ja: new Intl.Segmenter('ja', { granularity: 'word' }), zh: new Intl.Segmenter('zh', { granularity: 'word' }) };
+        parts = [...segmenters[/[぀-ヿ]/.test(word) ? 'ja' : 'zh'].segment(word)].map(x => x.segment);
+    } catch { parts = [...word]; }
+    const out = [];
+    for (const p of parts) {
+        const prev = out[out.length - 1];
+        const glue = prev !== undefined && (NO_START.test(p) || NO_END.test(prev)
+            // a particle / okurigana goes with the word before it (phrase = 文節), up to a sensible length
+            || (HIRA_ONLY.test(p) && !HIRA_ONLY.test(prev) && !/[、。，．」』）]$/.test(prev) && [...prev + p].length <= 8));
+        if (glue) out[out.length - 1] += p; else out.push(p);
+    }
+    return out;
+}
+const tokenCache = new Map();
+/** A paragraph as breakable pieces: words[k] is followed by seps[k] (a space, or '' inside CJK). */
+function lineTokens(para) {
+    const hit = tokenCache.get(para);
+    if (hit) return hit;
+    const lead = (para.match(/^\s+/) || [''])[0];
+    const parts = para.slice(lead.length).trimEnd().split(/(\s+)/);
+    const words = [], seps = [];
+    for (let k = 0; k < parts.length; k += 2) {
+        const w = parts[k], sep = parts[k + 1] || '';
+        if (!w) continue;
+        const pieces = CJK_RE.test(w) ? cjkPieces(w) : [w];
+        pieces.forEach((pc, j) => { words.push(pc); seps.push(j === pieces.length - 1 ? sep : ''); });
+    }
+    if (words.length && lead) words[0] = lead + words[0];
+    // a lone closing mark after a space ("… 」") still may not start a line
+    for (let k = words.length - 1; k > 0; k--) if (NO_START.test(words[k]) && /^[」』）)】〕〉》］\]}｝”’]+$/.test(words[k]) && seps[k - 1]) { words[k - 1] += seps[k - 1] + words[k]; seps[k - 1] = seps[k]; words.splice(k, 1); seps.splice(k, 1); }
+    const out = { words, seps };
+    if (tokenCache.size > 300) tokenCache.delete(tokenCache.keys().next().value);
+    tokenCache.set(para, out);
+    return out;
+}
 function wrapLinesRaw(g, text, maxW) {
     if (MK_RE.test(text)) return wrapStyled(g, text, maxW);
     const lines = [];
     const W = (s) => textWidth(g, s);
+    const hangOf = (w) => (HANG_RE.test(w) ? W(w.slice(-1)) : 0);
     const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
     for (const para of paras) {
         if (!para.trim()) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
         const from = lines.length;
-        const words = para.split(/(\s+)/);
-        // line width = sum of its pieces (each measured once); close enough to one measurement
-        let line = '', lw = 0;
-        for (const w of words) {
-            if (!w) continue;
-            const ww = W(w);
-            if (lw + ww <= maxW || !line.trim()) {
-                if (lw + ww > maxW) {
-                    // very long word (or a whole line without spaces, as in Chinese/Japanese): break by characters
-                    for (const ch of w) {
-                        const cw = W(ch);
-                        if (lw + cw > maxW && line) { lines.push(line); line = ch; lw = cw; } else { line += ch; lw += cw; }
-                    }
-                } else { line += w; lw += ww; }
-            } else {
-                lines.push(line.trimEnd());
-                line = w.trimStart(); lw = line ? W(line) : 0;
+        const { words, seps } = lineTokens(para);
+        let line = '', lw = 0, broke = false;
+        const charBreak = (w) => {
+            // a word wider than the line (a URL, a long run without breaks): by characters, kinsoku kept
+            broke = true;
+            for (const ch of w) {
+                const cw = W(ch);
+                if (lw + cw > maxW && line && !(NO_START.test(ch) && lw + cw - maxW < cw * 1.01)) {
+                    if (NO_END.test(line) && line.length > 1) { const last = [...line].pop(); line = line.slice(0, -last.length); lines.push(line); line = last + ch; lw = W(line); }
+                    else { lines.push(line); line = ch; lw = cw; }
+                } else { line += ch; lw += cw; }
             }
+        };
+        for (let k = 0; k < words.length; k++) {
+            const w = words[k], ww = W(w);
+            if (!line) { if (ww - hangOf(w) > maxW) charBreak(w); else { line = w; lw = ww; } continue; }
+            const sep = seps[k - 1], sw = sep ? W(sep) : 0;
+            if (lw + sw + ww - hangOf(w) <= maxW) { line += sep + w; lw += sw + ww; continue; }
+            lines.push(line.trimEnd());
+            line = ''; lw = 0;
+            if (ww - hangOf(w) > maxW) charBreak(w); else { line = w; lw = ww; }
         }
         if (line.trim()) lines.push(line.trimEnd());
         const made = lines.length - from;
-        if (made >= 2) {
-            const better = balanceLines(para, made, maxW, W);
+        if (made >= 2 && !broke) {
+            const better = balanceLines(words, seps, made, maxW, W, hangOf);
             if (better) lines.splice(from, made, ...better);
         }
     }
@@ -1937,29 +1995,24 @@ function wrapLinesRaw(g, text, maxW) {
  * square of the room left in it; the last line counts less, and a very short last line costs a lot.
  * Returns null when it can't do better than the plain lines (or the words don't fit at all).
  */
-function balanceLines(para, maxLines, maxW, W) {
+function balanceLines(words, seps, maxLines, maxW, W, hangOf) {
     if (!LOOK.balance) return null;
-    const lead = (para.match(/^\s+/) || [''])[0];
-    const parts = para.slice(lead.length).trimEnd().split(/(\s+)/);
-    const words = [], seps = [];
-    for (let k = 0; k < parts.length; k += 2) { words.push(k === 0 ? lead + parts[k] : parts[k]); seps.push(parts[k + 1] || ''); }
     const n = words.length;
-    if (n < 3 || n > 600) return null;
-    const ww = words.map(W), sw = seps.map(s => (s ? W(s) : 0));
-    if (ww.some(x => x > maxW)) return null;
-    // best[i] = { c, lines } for words[i..]
+    if (n < 3 || n > 900) return null;
+    const ww = words.map(W), sw = seps.map(s => (s ? W(s) : 0)), hw = words.map(hangOf);
     const cost = new Float64Array(n + 1).fill(Infinity), cnt = new Int32Array(n + 1), nxt = new Int32Array(n + 1);
-    cost[n] = 0; cnt[n] = 0;
+    cost[n] = 0;
     for (let i = n - 1; i >= 0; i--) {
         let w = 0;
         for (let j = i; j < n; j++) {
             w += ww[j] + (j > i ? sw[j - 1] : 0);
-            if (w > maxW) break;
+            const eff = w - hw[j];
+            if (eff > maxW) break;
             const lastLine = j === n - 1;
-            const room = (maxW - w) / maxW;
+            const room = Math.max(0, maxW - eff) / maxW;
             let c = lastLine ? room * room * 0.25 : room * room;
-            if (lastLine && w < maxW * 0.34 && n > 2) c += (0.34 - w / maxW) * 6;   // a runt
-            if (lastLine && j === i && i > 0) c += 1.5;                                      // one word alone
+            if (lastLine && eff < maxW * 0.34) c += (0.34 - eff / maxW) * 6;     // a runt
+            if (lastLine && j === i && i > 0) c += 1.5;                             // one word alone
             const total = c + cost[j + 1];
             if (cnt[j + 1] + 1 <= maxLines && total < cost[i] - 1e-9) { cost[i] = total; cnt[i] = cnt[j + 1] + 1; nxt[i] = j + 1; }
         }
@@ -1980,7 +2033,9 @@ function balanceLines(para, maxLines, maxW, W) {
 function sentencePerLine(text) {
     return String(text).split(/\n{2,}/).map(par => par
         .replace(/\s*\n\s*/g, ' ')
-        .replace(/([.!?。！？…~]+["'”’)\]」』]*)\s+(?=\S)/g, '$1\n')
+        .replace(/(\S*?)([.!?。！？…~]+["'”’)\]」』]*)\s+(?=\S)/g, (m, w, pn) => (isAbbrev(w + pn) ? m : `${w}${pn}\n`))
+        // Chinese / Japanese put no space after 。！？
+        .replace(/([。！？]+[」』）”’]*)(?=[^\s」』）”’。！？…])/g, '$1\n')
         .trim()).filter(Boolean).join('\n\n');
 }
 /**
@@ -1988,6 +2043,16 @@ function sentencePerLine(text) {
  * gathered two or three sentences at a time (a long paragraph is cut at sentence ends, short ones stay).
  * Blank lines the writer put in stay as paragraph breaks.
  */
+/**
+ * v1.23.1 "Mr." "Dr." "e.g." or one initial ("J.") does not end an English sentence (the abbreviation
+ * cue of Kiss & Strunk 2006, "Unsupervised Multilingual Sentence Boundary Detection").
+ */
+const ABBREV = /(?:^|[\s("'“‘])(?:Mr|Mrs|Ms|Mx|Dr|Prof|Sr|Jr|St|Mt|vs|approx|dept|est|fig|no|vol|ch|p|pp|e\.g|i\.e|a\.m|p\.m|U\.S|[A-Z])\.$/i;
+const isAbbrev = (s) => ABBREV.test(String(s).trim()) && !/[!?。！？…]$/.test(String(s).trim());
+/** How wide a text looks: Hangul, kana and Han are a full em, Latin letters and spaces about half. */
+const visLen = (s) => { let n = 0; for (const ch of String(s)) n += /[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 1 : 0.55; return n; };
+/** Sentences back into one paragraph: a space between them, none between Chinese / Japanese ones. */
+const joinUnits = (list) => list.reduce((a, u) => (!a ? u : a + (CJK_RE.test(a.slice(-2)) && CJK_RE.test(u.slice(0, 2)) || /[。！？」』]$/.test(a) && CJK_RE.test(u.slice(0, 2)) ? '' : ' ') + u), '');
 const QUOTE_PAIRS = { '"': '"', '“': '”', '「': '」', '『': '』', "'": "'", '‘': '’' };
 function splitUnits(par) {
     const t = par.replace(/\s*\n\s*/g, '\n').replace(/[ \t]+/g, ' ').trim();
@@ -2002,23 +2067,23 @@ function splitUnits(par) {
                 close = '';
                 // a line of dialogue that ends its sentence ("…했어." 그가 말했다 → two pieces);
                 // a quote in the middle of a sentence ("안녕" 하고 웃었다) stays in it
-                if ((talk || /^["“「『‘']/.test(cur.trim())) && /[.!?。！？…~]/.test(cur.trim().slice(-2, -1)) && (/\s/.test(next) || next === '')) push();
+                if ((talk || /^["“「『‘']/.test(cur.trim())) && /[.!?。！？…~]/.test(cur.trim().slice(-2, -1)) && (/\s/.test(next) || next === '' || (/[」』]/.test(ch) && !/[、。，,\u3041-\u309f]/.test(next)))) push();
                 talk = false;
             }
             continue;
         }
         if (ch === '\n') {
             // a single line break: keep the line apart only when it is a line of dialogue
-            if (/^["“「『‘]/.test(t.slice(k + 1)) || /["”」』’]$/.test(cur.trim())) push(); else cur += ' ';
+            if (/^["“「『‘]/.test(t.slice(k + 1)) || /["”」』’]$/.test(cur.trim())) push(); else cur += CJK_RE.test(t[k - 1] || '') && CJK_RE.test(t[k + 1] || '') ? '' : ' ';
             continue;
         }
-        if (QUOTE_PAIRS[ch] && (!cur || /\s$/.test(cur)) && t.indexOf(QUOTE_PAIRS[ch], k + 1) !== -1) {
+        if (QUOTE_PAIRS[ch] && (!cur || /\s$/.test(cur) || /[「『“‘]/.test(ch)) && t.indexOf(QUOTE_PAIRS[ch], k + 1) !== -1) {
             talk = !cur.trim();
             cur += ch; close = QUOTE_PAIRS[ch];
             continue;
         }
         cur += ch;
-        if (/[.!?。！？…~]/.test(ch) && !/[.!?。！？…~)\]」』”’"']/.test(next) && (/\s/.test(next) || next === '')) push();
+        if (/[.!?。！？…~]/.test(ch) && !/[.!?。！？…~)\]」』”’"']/.test(next) && (/\s/.test(next) || next === '' || /[。！？]/.test(ch)) && !(ch === '.' && isAbbrev(cur))) push();
     }
     push();
     return units;
@@ -2028,12 +2093,13 @@ function tidyParagraphs(text) {
     const out = [];
     for (const par of String(text ?? '').replace(/\r/g, '').split(/\n[ \t]*\n+/)) {
         let group = [], len = 0;
-        const flush = () => { if (group.length) out.push(group.join(' ')); group = []; len = 0; };
+        const flush = () => { if (group.length) out.push(joinUnits(group)); group = []; len = 0; };
         for (const u of splitUnits(par)) {
             const talk = /^["“「『‘']/.test(u);
             if (talk) { flush(); out.push(u); continue; }
-            if (group.length && (len >= PAR_SOFT || len + u.length > PAR_MAX || group.length >= PAR_SENT)) flush();
-            group.push(u); len += u.length;
+            const ul = visLen(u);
+            if (group.length && (len >= PAR_SOFT || len + ul > PAR_MAX || group.length >= PAR_SENT)) flush();
+            group.push(u); len += ul;
         }
         flush();
     }
@@ -2070,10 +2136,10 @@ function matchParagraphs(trans, orig) {
     }
     const out = [];
     let from = 0;
-    for (const c of [...cuts, units.length]) { out.push(units.slice(from, c).join(' ')); from = c; }
+    for (const c of [...cuts, units.length]) { out.push(joinUnits(units.slice(from, c))); from = c; }
     return out.filter(Boolean).join('\n\n');
 }
-const oneParagraph = (text) => String(text).replace(/\s*\n+\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
+const oneParagraph = (text) => String(text).replace(/\s*\n+\s*/g, (m, k, all) => (CJK_RE.test(all[k - 1] || '') && CJK_RE.test(all[k + m.length] || '') ? '' : ' ')).replace(/ {2,}/g, ' ').trim();
 
 /** Lay out one text block: returns { lines } where '' marks a paragraph gap. */
 function layoutBlock(g, text, font, maxW) {
@@ -2304,7 +2370,7 @@ const MASK_TAPES = [
     { name: '스티치', kind: 'washi', base: '#a7bfa6', pat: 'stitch', ink: 'rgba(255,255,255,.92)' },
     { name: '체리', kind: 'washi', base: '#fbf0ee', pat: 'cherry', ink: '#d6475a', leaf: '#6f9a5b' },
     { name: '골드 포일', kind: 'washi', base: '#d9b86c', pat: 'foil', ink: 'rgba(255,255,255,.6)' },
-    { name: '체크무늬 리본', kind: 'washi', base: '#c9cfe6', pat: 'tartan', ink: 'rgba(60,70,120,.28)', ink2: 'rgba(200,60,70,.45)' },
+    { name: '타탄', kind: 'washi', base: '#c9cfe6', pat: 'tartan', ink: 'rgba(60,70,120,.28)', ink2: 'rgba(200,60,70,.45)' },
     { name: '리본', kind: 'ribbon', base: '#c84a5c' },
 ];
 
@@ -2461,7 +2527,7 @@ function drawStrip(g, cx, cy, TW, TH, angle, tape, seed = 1) {
     }
     if (tape.kind === 'ribbon') {
         // grosgrain ribbon: fine ribs across, a satin sheen, swallow-tail cut ends
-        const nt = TH * 0.2;
+        const nt = TH * 0.13;
         const p = new Path2D();
         p.moveTo(0, 0); p.lineTo(TW, 0); p.lineTo(TW - nt, TH / 2); p.lineTo(TW, TH); p.lineTo(0, TH); p.lineTo(nt, TH / 2); p.closePath();
         g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = TH * 0.18; g.shadowOffsetY = TH * 0.06;
@@ -2694,7 +2760,7 @@ function heartPath(g, x, y, s) {
 function drawTape(g, x, top, w, h, seed, tape) {
     const r = seeded(seed);
     const flat = tape.kind === 'correction' || tape.kind === 'mosaic' || tape.kind === 'sticker' || tape.kind === 'highlighter';
-    const pad = () => h * (tape.kind === 'ribbon' ? 0.24 : flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04);
+    const pad = () => h * (tape.kind === 'ribbon' ? 0.15 : flat ? 0.08 : tape.kind === 'marker' ? 0.02 : 0.1 + r() * 0.04);
     const padL = pad(), padR = pad();
     const TW = w + padL + padR;
     const tilt = tape.kind === 'marker' ? (r() - 0.5) * 0.02 : flat ? 0 : (r() - 0.5) * 0.05;
@@ -3045,7 +3111,15 @@ function fitQuote(g, { main, sub, transFirst = false, font, maxW, avail, max = 6
 }
 
 /** Draw fitted blocks from y. onLine(b, x, top, width, baseline) runs before each line (markers…). */
-function drawLaid(g, m, { x, y, w, align = 'left', color, subColor, font, justify = false, justifyMax = 0.9, onLine, divider, only }) {
+function drawLaid(g, m, opts) {
+    if (!LOOK.ghost) return drawLaidAt(g, m, opts);
+    // the sample line of a blank card: faint, no markers or dividers
+    g.save(); g.globalAlpha *= 0.42;
+    const end = drawLaidAt(g, m, { ...opts, justify: false, onLine: null, divider: null });
+    g.restore();
+    return end;
+}
+function drawLaidAt(g, m, { x, y, w, align = 'left', color, subColor, font, justify = false, justifyMax = 0.9, onLine, divider, only }) {
     if (LOOK.align !== 'auto') { align = LOOK.align; if (align === 'center') justify = false; }
     m.laid.forEach((b, k) => {
         if (only !== undefined && only !== k) return;
@@ -3592,7 +3666,7 @@ function accentOf(t) {
     }
     return c;
 }
-function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, accent: '', rnd: seeded(5) }); }
+function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, ghost: false, accent: '', rnd: seeded(5) }); }
 
 function cardStyleOf(s) {
     const st = { ...CARD_STYLE_DEFAULT, ...(s.cardStyle && typeof s.cardStyle === 'object' ? s.cardStyle : {}) };
@@ -4270,6 +4344,8 @@ function cardManuscript(g, W, H, I, t, A) {
     g.fillStyle = t.fg;
     const plain = CanvasRenderingContext2D.prototype.fillText;
     const words = g.__stbsWords || [];
+    const ga = g.globalAlpha;
+    if (LOOK.ghost) g.globalAlpha = ga * 0.42;
     rows.forEach((row, r) => {
         const y = top + r * RH + (RH - cell) / 2;
         row.forEach((ch, k) => {
@@ -4289,6 +4365,7 @@ function cardManuscript(g, W, H, I, t, A) {
             }
         }
     });
+    g.globalAlpha = ga;
     if (tr) {
         let y = top + allRows * RH + 30;
         const tm = { laid: [{ lines: trLines, fs: trFs, lh: trFs * 1.55, h: trH, small: true }], gap: 0, para: 0.5 };
@@ -4822,6 +4899,7 @@ function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4
     final(hi);
 }
 
+const CARD_GHOST = '여기에 마음에 남은 문장을 적어 주세요.\n\n글 탭에 쓰면 바로 카드에 들어가요.';
 const st0 = (info) => ({ ...CARD_STYLE_DEFAULT, ...(info.style || {}) });
 function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale = 1) {
     if (!CARD_LAYOUTS[layoutKey]) layoutKey = 'underline';
@@ -4854,6 +4932,8 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
     scaleShadows(g, scale);
     armMasks(g);
     const show = { who: true, chapter: true, avatar: true, page: true, fox: true, title: true, ...(info.show || {}) };
+    // v1.23.1 a blank card shows a faint sample line instead of an empty frame (stray bars, empty bubbles)
+    if (!String(info.text || '').trim() && !String(info.trans || '').trim()) { info = { ...info, text: CARD_GHOST, trans: '' }; LOOK.ghost = true; }
     if (t.commu) return drawCommunity(canvas, { ...info, who: show.who ? info.who : '', chapter: show.chapter ? info.chapter : '' }, t);
     const f = pageFonts();
     const pick = cardFontFamily(st.font);
@@ -5207,7 +5287,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
                         <button type="button" data-break="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
                         <button type="button" data-break="tidy" title="읽기 편하게 문단을 나눠요: 대사는 한 줄씩 따로, 서술은 두세 문장씩">자동 문단</button>
                     </div>
-                    <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="6">${esc(text)}</textarea>
+                    <textarea id="stbs-card-text" class="text_pole stbs-textarea" rows="6" placeholder="카드에 넣을 문장을 적어 주세요">${esc(text)}</textarea>
                     <div class="stbs-fmt" role="toolbar" aria-label="글자 꾸미기">
                         <button type="button" data-fmt="b" title="굵게"><b>가</b><span>굵게</span></button>
                         <button type="button" data-fmt="c" title="포인트 색"><i class="stbs-fmt-c">가</i><span>색</span></button>
@@ -5265,6 +5345,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         </div>`, { wide: 'x' });
     const canvas = body.querySelector('#stbs-card-canvas');
     const ta = body.querySelector('#stbs-card-text');
+    let bindTab = null;
     const tr = body.querySelector('#stbs-card-trans');
     const cTitle = body.querySelector('#stbs-commu-title');
     const cCm = body.querySelector('#stbs-commu-cm');
@@ -5471,7 +5552,14 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             redraw();
         }
     });
+    const needText = () => {
+        if (ta.value.trim() || tr.value.trim()) return false;
+        toastr.info('카드에 넣을 문장을 먼저 적어 주세요.');
+        bindTab?.('text'); setTimeout(() => ta.focus(), 50);
+        return true;
+    };
     body.querySelector('#stbs-card-save').addEventListener('click', () => {
+        if (needText()) return;
         if (lastFit.cut && s.cardRatio === 'auto') { saveSplit(); return; }
         canvas.toBlob(b => b && download(`명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`, b), 'image/png');
     });
@@ -5502,6 +5590,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         redraw();
     };
     body.querySelector('#stbs-card-copy').addEventListener('click', () => {
+        if (needText()) return;
         canvas.toBlob(async (b) => {
             if (!b) { toastr.warning('이미지를 만들지 못했어요. 카드가 너무 길면 PNG로 저장을 써 주세요.'); return; }
             try {
@@ -5513,7 +5602,8 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         }, 'image/png');
     });
     bindMaskSection(body, () => { redraw(); thumbsSoon(); });
-    const bindTab = bindCxTabs(body);
+    bindTab = bindCxTabs(body);
+    if (!ta.value.trim()) { bindTab('text'); setTimeout(() => ta.focus({ preventScroll: true }), 120); }
     customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
     bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
     fillCommu();
