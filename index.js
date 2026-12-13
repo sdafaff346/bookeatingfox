@@ -27,6 +27,7 @@ const DEFAULTS = Object.freeze({
     cardMaskTape: 0,      // tape colour (MASK_TAPES)
     cardMaskColor: '',    // v1.23 tape colour of one's own ('' = the tape's own)
     cardMaskStyleBy: {},  // v1.23 per character: { name: { tape, color } } — a different tape for one name
+    cardSwapsBy: {},      // v1.24 per character: [{ from, to, on }] — words swapped on the card (조사 맞춤)
     cardStyle: null,      // v1.19 card look: font, size, line gap, align, highlight, background pattern
     cardCustom: null,     // v1.19 "내 색": { bg, fg, accent } — fg '' = picked from the background
     cardTab: 'design',    // v1.19 last open tab of the card editor
@@ -46,7 +47,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.23.1';
+const VERSION = '1.24.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -2436,6 +2437,180 @@ function setCurrentMasks(v) {
     s.cardMasksBy[maskKey()] = v;
     saveSettings();
 }
+// ---- v1.24 · 이름·단어 바꾸기: swap words on the card, and fit what is attached to them
+// Korean particles change with the last sound of the word before them (은/는, 이/가, 을/를, 과/와, 으로/로 …),
+// so a swapped name re-picks its particles; English fixes a/an and keeps capitals; 日本語・中文 particles don't change.
+
+const HANGUL = /[가-힣]/;
+/** Does the word end in a consonant sound (받침)? 'l' = ends in ㄹ, true / false, or null = can't tell. */
+function batchimOf(word) {
+    let w = String(word || '').replace(/[\s"'“”‘’「」『』()\[\]{}<>.,!?…~·:;\-]+$/u, '');
+    if (!w) return null;
+    const ch = w[w.length - 1], code = ch.charCodeAt(0);
+    if (code >= 0xAC00 && code <= 0xD7A3) { const j = (code - 0xAC00) % 28; return j === 0 ? false : j === 8 ? 'l' : true; }
+    if (code >= 0x3131 && code <= 0x314E) return ch === 'ㄹ' ? 'l' : true;          // a bare consonant (ㅋ, ㅎ)
+    if (code >= 0x314F && code <= 0x3163) return false;                               // a bare vowel
+    if (/[0-9]/.test(ch)) {
+        const digits = (w.match(/[0-9]+$/) || [''])[0];
+        const zeros = (digits.match(/0+$/) || [''])[0].length;
+        if (zeros && zeros < digits.length) return true;                              // 십·백·천·만
+        return [true, 'l', false, true, false, false, true, 'l', 'l', false][Number(ch)]; // 영 일 이 삼 사 오 육 칠 팔 구
+    }
+    if (/[ぁ-ゖァ-ヺー]/.test(ch)) return /[んン]/.test(ch) ? true : /[っッ]/.test(ch) ? true : false;
+    if (/[A-Za-z]/.test(ch)) return latinBatchim(w);
+    return null;                                                                       // 漢字 etc.: unknown reading
+}
+/** How a Latin name ends when read in Korean (Kim 김, Jane 제인, Mike 마이크, Bell 벨, Max 맥스). */
+function latinBatchim(w) {
+    const word = (w.match(/[A-Za-z]+$/) || [''])[0];
+    if (!word) return null;
+    // an acronym (or one letter) is read letter by letter: 엘 엠 엔 알 end in a consonant
+    if (word.length <= 4 && word === word.toUpperCase() && !/[AEIOU]{2}/.test(word) && (word.length === 1 || !/[AEIOUY]/.test(word.slice(1)))) {
+        const last = word[word.length - 1];
+        return last === 'L' || last === 'R' ? 'l' : last === 'M' || last === 'N' ? true : false;
+    }
+    const x = word.toLowerCase();
+    if (/(ng|m|n)$/.test(x)) return true;
+    if (/[^aeiouy]le$/.test(x) && !/lle$/.test(x)) return false;                       // apple 애플, table 테이블
+    if (/l{1,2}e?$/.test(x)) return 'l';                                              // Bell 벨, Kyle 카일, Michelle 미셸
+    if (/(ne|me)$/.test(x)) return true;                                              // Jane 제인, Anne 앤
+    if (/ck$/.test(x)) return true;                                                   // Jack 잭
+    if (/[aeiou][kpb]$/.test(x)) return true;                                         // Nick 닉, Bob 밥, Philip 필립
+    if (/[aeiou]t{1,2}$/.test(x)) return true;                                        // Matt 맷, Elliot 엘리엇
+    return false;                                                                      // Mark 마크, Ted 테드, Max 맥스, Lucy 루시
+}
+
+// [batchim form, vowel form] — longest first when matching
+const JOSA_PAIRS = [
+    ['으로부터', '로부터'], ['으로서', '로서'], ['으로써', '로써'], ['으로', '로'],
+    ['이야말로', '야말로'], ['이든지', '든지'], ['이든가', '든가'], ['이나마', '나마'], ['이니까', '니까'],
+    ['이라도', '라도'], ['이라고', '라고'], ['이라는', '라는'], ['이라면', '라면'], ['이라서', '라서'], ['이라니', '라니'], ['이란', '란'], ['이라', '라'],
+    ['이에요', '예요'], ['이었', '였'], ['이세요', '세요'], ['이시여', '시여'],
+    ['이랑', '랑'], ['이나', '나'], ['이든', '든'], ['이며', '며'], ['이고', '고'], ['이다', '다'], ['이지', '지'], ['이네', '네'], ['이니', '니'], ['이면', '면'], ['이요', '요'], ['이여', '여'], ['이야', '야'],
+    ['은', '는'], ['을', '를'], ['과', '와'], ['이', '가'], ['아', '야'],
+];
+// particles that look the same after any word (used to spot the friendly 이 of 민준이가 / 민준이도)
+const JOSA_ANY = ['에게서', '에게', '한테서', '한테', '께서', '에서', '까지', '부터', '보다', '처럼', '같이', '하고', '마저', '조차', '밖에', '에', '의', '도', '만', '께', '뿐', '씨'];
+const JOSA_VOWEL = [...new Set([...JOSA_PAIRS.map(p => p[1]), ...JOSA_ANY])].sort((a, b) => b.length - a.length);
+const JOSA_ALL = JOSA_PAIRS.flatMap(([b, v]) => [{ s: b, b, v, has: true }, { s: v, b, v, has: false }]).sort((a, b) => b.s.length - a.s.length);
+
+/**
+ * The particle right after a swapped word, re-picked for the new word.
+ * `oldB` / `newB`: batchimOf the old and new word. Returns [how many letters to replace, the new letters] or null.
+ */
+function refitJosa(rest, oldB, newB) {
+    if (newB === null || !HANGUL.test(rest[0] || '')) return null;
+    const nb = !!newB;
+    // 민준이가 · 민준이도 · 민준이! — the friendly 이 after a name: kept after a consonant, dropped after a vowel
+    if (oldB && rest[0] === '이') {
+        const after = rest.slice(1);
+        const isPair = JOSA_PAIRS.some(([b]) => b.length > 1 && rest.startsWith(b));
+        if (!isPair && (JOSA_VOWEL.some(j => after.startsWith(j)) || /^[!?.,~…♡♥)」』"”'’]/.test(after))) return [1, nb ? '이' : ''];
+    }
+    for (const j of JOSA_ALL) {
+        if (!rest.startsWith(j.s)) continue;
+        // only the form that fits the old word is a particle (민준은, 철수는); 로 also follows ㄹ (하늘로)
+        if (oldB !== null && j.has !== !!oldB && !(j.v === '로' && j.s === '로' && oldB === 'l')) continue;
+        // 아/야 call someone (민준아, 철수야!) and end the word: 민준아빠 is not a call.
+        // A lone 야 at a sentence end is "it's" (누구야? 철수야.) → 민준이야
+        if ((j.s === '아' || j.s === '야') && HANGUL.test(rest[1] || '')) continue;
+        if (j.s === '야') return [1, !nb ? '야' : /^야\s*(?:[.?]|$)/.test(rest) ? '이야' : '아'];
+        if (j.b === '으로') return [j.s.length, newB === 'l' || !nb ? j.v : j.b];
+        return [j.s.length, nb ? j.b : j.v];
+    }
+    return null;
+}
+
+/** The article before a word: "an" for a vowel sound (an hour, an MP, an 8), "a" otherwise (a user, a one). */
+function articleFor(word) {
+    const w = String(word || '').trim();
+    if (!w) return 'a';
+    if (/^[0-9]/.test(w)) {
+        const n = (w.match(/^[0-9][0-9,]*/) || [''])[0].replace(/,/g, '');
+        return n[0] === '8' || (/^1[18]/.test(n) && n.length % 3 === 2) ? 'an' : 'a';   // an 8, an 18, an 11,000
+    }
+    const first = (w.match(/^[A-Za-z]+/) || [''])[0];
+    if (!first) return 'a';
+    if ((first.length > 1 || /^[A-Z](?![a-z])/.test(w)) && first === first.toUpperCase()) return /^[AEFHILMNORSX]/.test(first) ? 'an' : 'a';   // an MP, a UFO
+    const x = first.toLowerCase();
+    if (/^(hour|honest|honou?r|heir|herb)/.test(x)) return 'an';
+    if (/^(uni|use|usu|ura|ure|uri|uro|uti|eu|ewe|one|once|ouija)/.test(x) || /^u[bcfhjkqrst][aeiou]/.test(x)) return 'a';
+    return /^[aeiou]/.test(x) ? 'an' : 'a';
+}
+const isLatin = (ch) => /[A-Za-z0-9À-ɏ]/.test(ch || '');
+/** Keep the look of what was there: KIM → LEE, Kim → Lee. */
+function matchCase(found, from, to) {
+    if (found === from || !/[A-Za-z]/.test(found) || !/[A-Za-z]/.test(to)) return to;
+    if (found.length > 1 && found === found.toUpperCase() && found !== found.toLowerCase()) return to.toUpperCase();
+    if (/^[A-Z]/.test(found) && /^[a-z]/.test(to)) return to[0].toUpperCase() + to.slice(1);
+    return to;
+}
+
+/** The swap list of the open character: [{ from, to, on }]. */
+function currentSwaps() {
+    const s = settings();
+    if (!s.cardSwapsBy || typeof s.cardSwapsBy !== 'object') s.cardSwapsBy = {};
+    const list = s.cardSwapsBy[maskKey()];
+    return Array.isArray(list) ? list : [];
+}
+function setCurrentSwaps(list) {
+    const s = settings();
+    if (!s.cardSwapsBy || typeof s.cardSwapsBy !== 'object') s.cardSwapsBy = {};
+    s.cardSwapsBy[maskKey()] = list;
+    saveSettings();
+}
+const activeSwaps = (list = currentSwaps()) => list.filter(r => r && r.on !== false && String(r.from || '').trim()).map(r => ({ from: String(r.from).trim(), to: String(r.to ?? '').trim() }));
+
+/**
+ * Swap words in one text, all rules at once (so 민준↔깡캐 can trade places), and fix what hangs on them.
+ * - Korean word: not glued to a Hangul letter before it; the particle after it is re-picked.
+ * - Latin word: whole word, any case; capitals kept; a/an before it fixed.
+ * - 日本語・中文: anywhere in the text.
+ */
+function swapText(text, rules = activeSwaps()) {
+    const src = String(text ?? '');
+    if (!src || !rules.length) return src;
+    const list = rules.map(r => ({ ...r, low: r.from.toLowerCase(), latin: /^[A-Za-z0-9À-ɏ]/.test(r.from) && /[A-Za-z0-9À-ɏ]$/.test(r.from), ko: HANGUL.test(r.from[0]) }))
+        .sort((a, b) => b.from.length - a.from.length);
+    const low = src.toLowerCase();
+    let out = '', i = 0;
+    while (i < src.length) {
+        let hit = null;
+        for (const r of list) {
+            if (!(r.latin ? low.startsWith(r.low, i) : src.startsWith(r.from, i))) continue;
+            const prev = src[i - 1], next = src[i + r.from.length];
+            if (r.latin && (isLatin(prev) || isLatin(next))) continue;
+            if (r.ko && prev && HANGUL.test(prev)) continue;
+            hit = r; break;
+        }
+        if (!hit) { out += src[i++]; continue; }
+        const found = src.slice(i, i + hit.from.length);
+        const to = hit.latin ? matchCase(found, hit.from, hit.to) : hit.to;
+        // a / an before an English word
+        const art = out.match(/(^|[^A-Za-z])(a|an|A|An|AN)(\s+)$/);
+        if (art && hit.to && /^[A-Za-z0-9]/.test(to)) {
+            const want = articleFor(to);
+            const was = art[2];
+            const loud = was === 'AN' || (was === 'A' && /^[A-Z]{2,}$/.test(to.replace(/[^A-Za-z]/g, '')));
+            const fixed = loud ? want.toUpperCase() : /^[A-Z]/.test(was) ? want[0].toUpperCase() + want.slice(1) : want;
+            out = out.slice(0, out.length - art[2].length - art[3].length) + fixed + art[3];
+        }
+        out += to;
+        i += hit.from.length;
+        const fit = refitJosa(src.slice(i, i + 6), batchimOf(hit.from), to ? batchimOf(to) : null);
+        if (fit) { out += fit[1]; i += fit[0]; }
+    }
+    return out;
+}
+/** The card's words with the swaps done (the card editor keeps the original text). */
+function swapInfo(info, rules = activeSwaps()) {
+    if (!rules.length || !info) return info;
+    const sw = (v) => typeof v === 'string' ? swapText(v, rules) : v;
+    const out = { ...info, text: sw(info.text), trans: sw(info.trans), who: sw(info.who), chapter: sw(info.chapter), title: sw(info.title) };
+    if (info.commu) out.commu = { ...info.commu, title: sw(info.commu.title), nick: sw(info.commu.nick), comments: Array.isArray(info.commu.comments) ? info.commu.comments.map(sw) : info.commu.comments };
+    return out;
+}
+
 function maskWords(raw = currentMasks()) {
     const list = String(raw || '').split(/[,，、\n]/).map(w => w.trim()).filter(Boolean);
     return [...new Set(list)].sort((a, b) => b.length - a.length);
@@ -2849,13 +3024,90 @@ function maskSectionHtml() {
     // names of this chat, plus words from the old shared list (before every character had its own)
     const names = [...new Set([c.name2, c.name1, ...maskWords(s.cardMasks)].filter(Boolean))].filter(n => !have.includes(n)).slice(0, 8);
     const who = c.groupId ? '이 그룹' : (c.name2 ? `${c.name2}` : '이 캐릭터');
-    return `<section class="stbs-cx-sec stbs-mask-box">
+    return swapSectionHtml(who) + `<section class="stbs-cx-sec stbs-mask-box">
         <div class="stbs-cx-h">이름 가리기 <span class="stbs-dim">테이프 · ${esc(who)} 전용</span></div>
         <input id="stbs-card-mask" class="text_pole" placeholder="가릴 이름 (쉼표로 여러 개)" value="${esc(currentMasks())}">
         ${names.length ? `<div class="stbs-mask-sugg">${names.map(n => `<button type="button" class="stbs-chip" data-mask-add="${esc(n)}"><i class="fa-solid fa-plus"></i> ${esc(n)}</button>`).join('')}</div>` : ''}
         <div class="stbs-mask-tapes">${maskTapesHtml()}</div>
         <div class="stbs-hint">적은 단어만 테이프로 덮고, 뒤에 붙은 은·는·이·가는 그대로 둬요. 이름을 골라 그 이름만 다른 테이프·색을 줄 수 있어요. 목록은 캐릭터마다 따로 기억해요.</div>
     </section>`;
+}
+/** v1.24 "이름·단어 바꾸기": rows of 원래 말 → 바꿀 말. */
+function swapSectionHtml(who) {
+    return `<section class="stbs-cx-sec stbs-swap-box">
+        <div class="stbs-cx-h">이름·단어 바꾸기 <span class="stbs-dim">${esc(who)} 전용</span></div>
+        <div class="stbs-swap-list">${swapRowsHtml()}</div>
+        <div class="stbs-hint">카드에만 바뀌고 채팅과 적은 글은 그대로예요. 한국어는 뒤에 붙은 은/는·이/가·을/를·와/과·으로/로·아/야도 새 말에 맞춰 고치고, 영어는 단어째로 바꾸며 a/an도 맞춰요. 일본어·중국어는 조사가 안 바뀌어서 글자 그대로 바꿔요.</div>
+    </section>`;
+}
+/** 민준은 · 민준이 · 민준을 → 깡캐는 · 깡캐가 · 깡캐를 */
+function swapExample(from, to) {
+    from = String(from || '').trim(); to = String(to || '').trim();
+    if (!from) return '';
+    if (!to) return '카드에서 이 말을 지워요.';
+    const b = batchimOf(from), nb = batchimOf(to);
+    if (/^[A-Za-z0-9]/.test(from) && /^[A-Za-z0-9]/.test(to)) { const en = `${articleFor(from)} ${from}`; return `${esc(en)} <i class="fa-solid fa-arrow-right"></i> <b>${esc(swapText(en, [{ from, to }]))}</b>`; }
+    if (b === null || nb === null) return nb === null && HANGUL.test(from) ? '뒤에 붙은 조사는 그대로 둬요 (한자는 읽는 법을 몰라서요).' : '';
+    const pick = (x, y) => b ? x : y;
+    const one = `${from}${pick('은', '는')} · ${from}${pick('이', '가')} · ${from}${pick('을', '를')} · ${from}${b === 'l' || !b ? '로' : '으로'}`;
+    return `${esc(one)} <i class="fa-solid fa-arrow-right"></i> <b>${esc(swapText(one, [{ from, to }]))}</b>`;
+}
+function swapRowsHtml() {
+    const list = currentSwaps();
+    const c = ctx();
+    const used = list.map(r => String(r.from || '').trim());
+    const names = [...new Set([c.name2, c.name1].filter(Boolean))].filter(n => !used.includes(n));
+    const rows = list.map((r, k) => `<div class="stbs-swap-row ${r.on === false ? 'off' : ''}" data-swap-i="${k}">
+            <button type="button" class="stbs-swap-on" data-swap-on title="${r.on === false ? '켜기' : '잠깐 끄기'}" aria-pressed="${r.on !== false}"><i class="fa-solid ${r.on === false ? 'fa-toggle-off' : 'fa-toggle-on'}"></i></button>
+            <input class="text_pole" data-swap-from value="${esc(r.from || '')}" placeholder="원래 말" aria-label="원래 말">
+            <i class="fa-solid fa-arrow-right stbs-swap-arrow"></i>
+            <input class="text_pole" data-swap-to value="${esc(r.to || '')}" placeholder="바꿀 말" aria-label="바꿀 말">
+            <button type="button" class="stbs-swap-del" data-swap-del title="지우기"><i class="fa-solid fa-xmark"></i></button>
+            <div class="stbs-swap-eg">${swapExample(r.from, r.to)}</div>
+        </div>`).join('');
+    return `${rows}<div class="stbs-mask-sugg stbs-swap-add">
+            <button type="button" class="stbs-chip" data-swap-new><i class="fa-solid fa-plus"></i> 바꿀 말 추가</button>
+            ${names.map(n => `<button type="button" class="stbs-chip" data-swap-name="${esc(n)}"><i class="fa-solid fa-plus"></i> ${esc(n)}</button>`).join('')}
+        </div>`;
+}
+function bindSwapSection(body, redraw) {
+    const box = body.querySelector('.stbs-swap-list');
+    if (!box) return;
+    const repaint = (focus) => {
+        box.innerHTML = swapRowsHtml();
+        if (focus != null) box.querySelector(`[data-swap-i="${focus.i}"] [data-swap-${focus.f}]`)?.focus();
+    };
+    const later = debounce(redraw, 160);
+    const rowOf = (el) => Number(el.closest('[data-swap-i]')?.dataset.swapI);
+    box.addEventListener('click', (e) => {
+        const list = currentSwaps().slice();
+        if (e.target.closest('[data-swap-new]') || e.target.closest('[data-swap-name]')) {
+            e.stopPropagation();
+            const from = e.target.closest('[data-swap-name]')?.dataset.swapName || '';
+            list.push({ from, to: '', on: true });
+            setCurrentSwaps(list);
+            repaint({ i: list.length - 1, f: from ? 'to' : 'from' });
+            return;
+        }
+        const k = rowOf(e.target);
+        if (!Number.isInteger(k) || !list[k]) return;
+        if (e.target.closest('[data-swap-del]')) { e.stopPropagation(); list.splice(k, 1); setCurrentSwaps(list); repaint(); redraw(); return; }
+        if (e.target.closest('[data-swap-on]')) { e.stopPropagation(); list[k] = { ...list[k], on: list[k].on === false }; setCurrentSwaps(list); repaint(); redraw(); }
+    });
+    box.addEventListener('input', (e) => {
+        const inp = e.target.closest('[data-swap-from], [data-swap-to]');
+        if (!inp) return;
+        e.stopPropagation();
+        const k = rowOf(inp), list = currentSwaps().slice();
+        if (!list[k]) return;
+        list[k] = { ...list[k], [inp.hasAttribute('data-swap-from') ? 'from' : 'to']: inp.value };
+        setCurrentSwaps(list);
+        const eg = inp.closest('[data-swap-i]')?.querySelector('.stbs-swap-eg');
+        if (eg) eg.innerHTML = swapExample(list[k].from, list[k].to);
+        later();
+    });
+    // typing in the boxes must not reach SillyTavern's own shortcuts
+    box.addEventListener('keydown', (e) => { if (e.target.closest('input')) e.stopPropagation(); });
 }
 /** Who the tape below is for, the tapes, and the colour row. */
 function maskTapesHtml() {
@@ -2880,6 +3132,7 @@ function maskTapesHtml() {
     return targets + color + grid;
 }
 function bindMaskSection(body, redraw) {
+    bindSwapSection(body, redraw);
     const s = settings();
     const inp = body.querySelector('#stbs-card-mask');
     if (!inp) return;
@@ -4908,6 +5161,7 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
     if (st0(info).tune !== 'off') t = readableTint(layoutKey, t);
     FIT.fs = 0; FIT.cut = false; FIT.max = 0;
     const st = { ...CARD_STYLE_DEFAULT, ...(info.style || {}) };
+    info = swapInfo(info);   // v1.24 이름·단어 바꾸기 (the editor keeps the original words)
     resetLook();
     Object.assign(LOOK, {
         scale: Math.max(0.7, Math.min(1.4, (Number(st.size) || 100) / 100)),
@@ -5028,7 +5282,7 @@ const CX_TABS = {
     look: ['꾸미기', 'fa-wand-magic-sparkles'],
     show: ['넣을 것', 'fa-list-check'],
     notes: ['노트', 'fa-layer-group'],
-    mask: ['가리기', 'fa-tape'],
+    mask: ['이름', 'fa-user-pen'],
 };
 function cxTabsHtml(keys, cur) {
     if (!keys.includes(cur)) cur = keys[0];
@@ -6840,6 +7094,12 @@ function drawStars(g, x, cy, r, n, on, off) {
 }
 
 function drawSummary(canvas, S, tintIdx = 0, ratio = '4:5', A = {}) {
+    const rules = activeSwaps();
+    if (rules.length) {
+        const sw = (v) => typeof v === 'string' ? swapText(v, rules) : v;
+        S = { ...S, title: sw(S.title), heading: sw(S.heading), kicker: sw(S.kicker), review: sw(S.review), opening: sw(S.opening), openingWho: sw(S.openingWho),
+            lines: Array.isArray(S.lines) ? S.lines.map(x => ({ ...x, text: sw(x.text), who: sw(x.who) })) : S.lines };
+    }
     const t = SUMMARY_TINTS[tintIdx] || SUMMARY_TINTS[0];
     const W = canvas.width = 1080, H = canvas.height = CARD_RATIOS[ratio] || 1350;
     const g = canvas.getContext('2d');
