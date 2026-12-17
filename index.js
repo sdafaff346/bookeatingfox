@@ -47,7 +47,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.24.0';
+const VERSION = '1.24.1';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -355,6 +355,39 @@ function download(filename, blob) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+const CARD_FAIL_MSG = '카드 그림을 만들지 못했어요. 글이 아주 길면 크기를 4:5나 9:16으로 바꾸거나, 길이 자동에서 여러 장으로 나눠 저장해 보세요.';
+
+/** Canvas → PNG file. Tells the user when the picture could not be made (too big for the phone's memory). */
+function saveCanvasPng(canvas, filename) {
+    canvas.toBlob((b) => {
+        if (b) download(filename, b);
+        else toastr.warning(CARD_FAIL_MSG, '', { timeOut: 6000 });
+    }, 'image/png');
+}
+
+/**
+ * Canvas → clipboard image. The copy must start right inside the tap (iPhone Safari refuses it later),
+ * so the picture is handed over as a promise that the browser waits for.
+ */
+function copyCanvasImage(canvas) {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+        toastr.warning('이 브라우저에서는 이미지 복사가 안 돼요. PNG로 저장을 써 주세요.');
+        return;
+    }
+    const png = new Promise((res, rej) => canvas.toBlob(b => (b ? res(b) : rej(new Error('blob'))), 'image/png'));
+    png.catch(() => { });
+    let item;
+    try { item = new ClipboardItem({ 'image/png': png }); }
+    catch { item = null; }
+    const write = item
+        ? navigator.clipboard.write([item])
+        : png.then(b => navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]));   // very old browsers: no promise inside
+    write.then(() => toastr.success('이미지를 복사했어요.'), async () => {
+        const made = await png.then(() => true, () => false);
+        toastr.warning(made ? '이 브라우저에서는 이미지 복사가 안 돼요. PNG로 저장을 써 주세요.' : CARD_FAIL_MSG, '', { timeOut: 6000 });
+    });
 }
 
 function safeFileName(s) {
@@ -1551,7 +1584,14 @@ function enhanceCardView(body) {
     body.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement) || !body.contains(document.activeElement)) v.classList.remove('kb'); }, 60));
 }
 
+/** Work a window must finish before it goes away (e.g. a translation still waiting to be saved). */
+let modalCloseHook = null;
+function onModalClose(fn) { modalCloseHook = fn; }
+
 function closeModal() {
+    const hook = modalCloseHook;
+    modalCloseHook = null;
+    if (hook) { try { hook(); } catch (err) { console.warn('[BookFox] close hook failed', err); } }
     const host = $id('stbs-modal-host');
     const tc = $id('toast-container');
     if (tc && host?.contains(tc)) (($id('stbs-dialog')?.open && $id('stbs-dialog')) || document.body).appendChild(tc);
@@ -2543,6 +2583,8 @@ function matchCase(found, from, to) {
     if (found === from || !/[A-Za-z]/.test(found) || !/[A-Za-z]/.test(to)) return to;
     if (found.length > 1 && found === found.toUpperCase() && found !== found.toLowerCase()) return to.toUpperCase();
     if (/^[A-Z]/.test(found) && /^[a-z]/.test(to)) return to[0].toUpperCase() + to.slice(1);
+    // the text wrote it all small (kim) while the rule wrote it with a capital (Kim): write the new word small too
+    if (found === found.toLowerCase() && from !== from.toLowerCase() && /[A-Z]/.test(to)) return to.toLowerCase();
     return to;
 }
 
@@ -5668,11 +5710,33 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     const thumbsSoon = thumbs.soon;
     // the note keeps its translation — but saving rewrites the whole chat file, so not on every key:
     // once typing pauses, and only if it really changed
-    const saveTrans = debounce(() => {
-        if (!note || !getNote(note.id)) return;
+    // The words go into the note at once (so nothing typed is lost if the window closes or the chat changes);
+    // only writing the file waits. Closing the window, switching apps or leaving the page writes it right away.
+    const openedChat = ctx().getCurrentChatId?.();
+    let transTimer = null, transDirty = false;
+    const keepTrans = () => {
+        if (!note) return;
         const v = tr.value.trim();
-        if ((note.trans || '') !== v) { if (v) note.trans = v; else delete note.trans; persist(); refreshPanel(); }
-    }, 1500);
+        if ((note.trans || '') !== v) { if (v) note.trans = v; else delete note.trans; transDirty = true; }
+    };
+    const saveTransNow = () => {
+        clearTimeout(transTimer); transTimer = null;
+        keepTrans();
+        if (!transDirty) return;
+        // the chat already changed under us: the note lives in the old chat, don't write it into this one
+        if (ctx().getCurrentChatId?.() !== openedChat || !getNote(note.id)) return;
+        transDirty = false;
+        persist(); refreshPanel();
+    };
+    const saveTrans = () => { keepTrans(); clearTimeout(transTimer); transTimer = setTimeout(saveTransNow, 1500); };
+    const onHide = () => { if (document.visibilityState === 'hidden') saveTransNow(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', saveTransNow);
+    onModalClose(() => {
+        saveTransNow();
+        document.removeEventListener('visibilitychange', onHide);
+        window.removeEventListener('pagehide', saveTransNow);
+    });
     body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest?.('.stbs-preset-new')) { e.preventDefault(); body.querySelector('[data-preset-save]')?.click(); } });
     // 글자 꾸미기: wrap the chosen part of the last text box used in a pair of marks
     let fmtBox = ta;
@@ -5815,7 +5879,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     body.querySelector('#stbs-card-save').addEventListener('click', () => {
         if (needText()) return;
         if (lastFit.cut && s.cardRatio === 'auto') { saveSplit(); return; }
-        canvas.toBlob(b => b && download(`명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`, b), 'image/png');
+        saveCanvasPng(canvas, `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`);
     });
     // Too long for one picture: cut at paragraph (then sentence) ends into cards that each fit, and save them in order.
     const saveSplit = async () => {
@@ -5834,26 +5898,21 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             } else parts = splitForCards(inf.text, fitsOne).map(t => ({ text: t, trans: '' }));
         } finally { toastr.clear(busy); }
         const stem = `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}`;
+        let failed = 0;
         for (let k = 0; k < parts.length; k++) {
             drawCard(cv, { ...inf, text: parts[k].text, trans: parts[k].trans, series: s.cardShow.count !== false ? { k: k + 1, n: parts.length } : null }, layout, tint(layout), 'auto', assets);
             const b = await new Promise(r => cv.toBlob(r, 'image/png'));
-            if (b) download(`${stem}_${String(k + 1).padStart(2, '0')}.png`, b);
+            if (b) download(`${stem}_${String(k + 1).padStart(2, '0')}.png`, b); else failed++;
             await sleep(350);
         }
-        toastr.success(`${parts.length}장으로 나눠 저장했어요.`);
+        cv.width = cv.height = 0;   // let the phone have that memory back
+        if (failed) toastr.warning(`${parts.length}장 중 ${failed}장은 그림을 만들지 못했어요. 크기를 4:5나 9:16으로 바꿔 다시 저장해 보세요.`, '', { timeOut: 6000 });
+        else toastr.success(`${parts.length}장으로 나눠 저장했어요.`);
         redraw();
     };
     body.querySelector('#stbs-card-copy').addEventListener('click', () => {
         if (needText()) return;
-        canvas.toBlob(async (b) => {
-            if (!b) { toastr.warning('이미지를 만들지 못했어요. 카드가 너무 길면 PNG로 저장을 써 주세요.'); return; }
-            try {
-                await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
-                toastr.success('이미지를 복사했어요.');
-            } catch {
-                toastr.warning('이 브라우저에서는 이미지 복사가 안 돼요. PNG로 저장을 써 주세요.');
-            }
-        }, 'image/png');
+        copyCanvasImage(canvas);
     });
     bindMaskSection(body, () => { redraw(); thumbsSoon(); });
     bindTab = bindCxTabs(body);
@@ -7047,11 +7106,15 @@ function openCardSeries(notes, name = '') {
         const list = await blobs();
         // one download after another — browsers drop downloads that start in the same moment
         for (let k = 0; k < list.length; k++) { if (list[k]) download(fileName(k), list[k]); await sleep(350); }
-        toastr.success(`🦊 카드 ${list.length}장을 저장했어요.`);
+        const failed = list.filter(b => !b).length;
+        if (failed) toastr.warning(`카드 ${list.length}장 중 ${failed}장은 그림을 만들지 못했어요. 글이 아주 긴 카드는 크기를 바꿔 다시 저장해 보세요.`, '', { timeOut: 6000 });
+        else toastr.success(`🦊 카드 ${list.length}장을 저장했어요.`);
     });
     body.querySelector('#stbs-series-share')?.addEventListener('click', async () => {
         const list = await blobs();
-        const files = list.map((b, k) => new File([b], fileName(k), { type: 'image/png' }));
+        const files = list.map((b, k) => b && new File([b], fileName(k), { type: 'image/png' })).filter(Boolean);
+        if (files.length < list.length) toastr.warning(`카드 ${list.length - files.length}장은 그림을 만들지 못해서 빼고 보낼게요.`);
+        if (!files.length) return;
         try {
             if (!navigator.canShare({ files })) throw new Error('no');
             await navigator.share({ files });
@@ -7294,11 +7357,8 @@ function openSummaryCard(kind, chapterId = null) {
         }
     });
     const name = kind === 'chapter' ? `챕터요약_${S.kicker}_${S.heading}` : `독서기록_${title}`;
-    body.querySelector('#stbs-card-save').addEventListener('click', () => canvas.toBlob(b => b && download(`${safeFileName(name)}.png`, b), 'image/png'));
-    body.querySelector('#stbs-card-copy').addEventListener('click', () => canvas.toBlob(async (b) => {
-        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); toastr.success('이미지를 복사했어요.'); }
-        catch { toastr.warning('이 브라우저에서는 이미지 복사가 안 돼요. PNG로 저장을 써 주세요.'); }
-    }, 'image/png'));
+    body.querySelector('#stbs-card-save').addEventListener('click', () => saveCanvasPng(canvas, `${safeFileName(name)}.png`));
+    body.querySelector('#stbs-card-copy').addEventListener('click', () => copyCanvasImage(canvas));
     bindMaskSection(body, redraw);
     redraw();
     const lastChar = [...(c.chat || [])].map((m, i) => [m, i]).reverse().find(([m]) => m && !m.is_user && !m.is_system)?.[1] ?? 0;
