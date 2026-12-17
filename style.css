@@ -1640,3 +1640,27 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
 .stbs-swap-eg i { font-size: 10px; margin: 0 3px; opacity: .7; }
 .stbs-swap-add { margin: 2px 0 0; }
 .stbs-swap-box + .stbs-mask-box { margin-top: 4px; }
+
+/* ================= v1.24.2 · readable small text on narrow phones, full preset names ================= */
+.stbs-count-badge { min-width: 18px; height: 18px; line-height: 18px; font-size: 11.5px; top: 0; right: -1px; }
+@media (max-width: 380px) {
+    .stbs-tabs .stbs-tab { font-size: 12px; letter-spacing: -0.05em; }
+}
+/* a long preset name wraps onto a second line instead of being cut to "…" */
+.stbs-preset b {
+    white-space: normal; text-overflow: clip; word-break: keep-all; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3;
+}
+
+/* v1.24.2 · library on a phone: a whole-message note shows only its first lines */
+@media (max-width: 600px) {
+    #stbs-panel .stbs-lib-row .stbs-note-quote:has(> .stbs-badge) {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+    }
+}
+/* v1.24.2 · a highlight running over several lines: fill the strip between the lines, so it reads as one
+   band instead of stripes. Padding on an inline box adds no room, so line breaks and line height stay the same. */
+#chat .mes .mes_text mark.stbs-hl.stbs-hl:not(.stbs-ul) {
+    padding-top: max(0px, calc((1lh - 1.2em) / 2)) !important;
+    padding-bottom: max(0px, calc((1lh - 1.2em) / 2)) !important;
+}

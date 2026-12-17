@@ -47,7 +47,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.24.1';
+const VERSION = '1.24.2';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -1051,6 +1051,9 @@ function scrollAndHold(resolve, { reload, guard = null, quiet = 3000, max = 6000
         if (now - lastCheck < (calm ? 250 : 90)) { raf = requestAnimationFrame(tick); return; }
         lastCheck = now;
         if (now - t0 > max) { stop('max time'); releaseGuard?.('max time'); return; }
+        // nothing has moved for a good while: the chat has settled, so let go of the scroll for other extensions too
+        // (anything still moving keeps resetting lastChange, so a busy chat is still held up to max)
+        if (calm && now - lastChange > SETTLED_MS) { stop('settled'); releaseGuard?.('settled'); return; }
         if (!calm && now - lastChange > quiet && now - t0 > 1500) { calm = true; logStep('calm — keeping an eye on it until you scroll'); if (jumpLog) jumpLog.final = { y: Math.round(offset(target || resolve() || sc)), calm: true }; }
         // look the target up again every time: a re-rendered message is a new element, and its folded
         // answer is closed again (resolve() re-opens it)
@@ -1077,6 +1080,8 @@ function scrollAndHold(resolve, { reload, guard = null, quiet = 3000, max = 6000
 }
 
 let jumpBusy = false;
+/** After a jump, how long the chat must stay still before the hold lets go by itself. */
+const SETTLED_MS = 15000;
 
 /** How many not-yet-drawn messages lie between the chat's first drawn message and i (0 = already drawn). */
 function missingBefore(i) {
@@ -5723,8 +5728,10 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         clearTimeout(transTimer); transTimer = null;
         keepTrans();
         if (!transDirty) return;
-        // the chat already changed under us: the note lives in the old chat, don't write it into this one
-        if (ctx().getCurrentChatId?.() !== openedChat || !getNote(note.id)) return;
+        // the chat already changed under us: the note lives in the old chat, don't write it into this one —
+        // keep the words aside and put them in the note when that chat is opened again
+        if (ctx().getCurrentChatId?.() !== openedChat) { transDirty = false; keepPendingTrans(openedChat, note.id, note.trans || ''); return; }
+        if (!getNote(note.id)) return;
         transDirty = false;
         persist(); refreshPanel();
     };
@@ -7066,7 +7073,9 @@ function openCardSeries(notes, name = '') {
         body.querySelector('.stbs-cx-view')?.classList.toggle('tall', canvas.height > 2000);
         body.querySelector('#stbs-series-at').textContent = `${cur + 1} / ${items.length}`;
         body.querySelectorAll('[data-goto]').forEach(li => li.classList.toggle('on', Number(li.dataset.goto) === cur));
+        prepSoon();
     };
+    let assetsVer = 0;
     const thumbs = thumbPainter(body, () => (tc) => { const k = tc.dataset.thumb; drawCard(tc, infoAt(cur), k, tint(k), '4:5', items[cur].assets, 0.2); });
     const drawThumbs = thumbs.now;
     let customBox = () => { };
@@ -7110,17 +7119,38 @@ function openCardSeries(notes, name = '') {
         if (failed) toastr.warning(`카드 ${list.length}장 중 ${failed}장은 그림을 만들지 못했어요. 글이 아주 긴 카드는 크기를 바꿔 다시 저장해 보세요.`, '', { timeOut: 6000 });
         else toastr.success(`🦊 카드 ${list.length}장을 저장했어요.`);
     });
-    body.querySelector('#stbs-series-share')?.addEventListener('click', async () => {
+    // 공유: iPhone Safari only opens the share sheet right inside the tap. Drawing every card takes longer
+    // than that, so the cards are made ahead (quietly, once the design stops changing) and the tap only hands them over.
+    let ready = null, prepGen = 0;
+    const cardsKey = () => JSON.stringify([layout, tint(layout), s.cardRatio, s.cardShow, s.cardStyle, s.cardCustom, s.cardTransMode,
+        currentMasks(), maskStyles(), s.cardMaskTape, s.cardMaskColor, currentSwaps(), assetsVer]);
+    const prepare = async () => {
+        const key = cardsKey();
+        if (ready?.key === key) return ready.list;
+        const gen = ++prepGen;
         const list = await blobs();
+        if (gen === prepGen && key === cardsKey()) ready = { key, list };
+        return list;
+    };
+    const prepSoon = debounce(() => { if (canvas.isConnected && body.querySelector('#stbs-series-share')) prepare(); }, 1200);
+    const shareNow = (list) => {
         const files = list.map((b, k) => b && new File([b], fileName(k), { type: 'image/png' })).filter(Boolean);
         if (files.length < list.length) toastr.warning(`카드 ${list.length - files.length}장은 그림을 만들지 못해서 빼고 보낼게요.`);
-        if (!files.length) return;
-        try {
-            if (!navigator.canShare({ files })) throw new Error('no');
-            await navigator.share({ files });
-        } catch (err) {
-            if (err?.name !== 'AbortError') toastr.warning('이 브라우저에서는 여러 장 공유가 안 돼요. 모두 저장을 써 주세요.');
-        }
+        if (!files.length) return Promise.resolve();
+        if (!navigator.canShare?.({ files })) return Promise.reject(Object.assign(new Error('no'), { name: 'NotSupported' }));
+        return navigator.share({ files });
+    };
+    const shareFail = (err) => {
+        if (err?.name === 'AbortError') return;                                   // the user closed the share sheet
+        if (err?.name === 'NotAllowedError') toastr.info('카드 준비가 끝났어요. 공유를 한 번 더 눌러 주세요.', '', { timeOut: 5000 });
+        else toastr.warning('이 브라우저에서는 여러 장 공유가 안 돼요. 모두 저장을 써 주세요.');
+    };
+    body.querySelector('#stbs-series-share')?.addEventListener('click', async () => {
+        if (ready?.key === cardsKey()) { shareNow(ready.list).catch(shareFail); return; }   // ready: straight to the share sheet
+        const busy = toastr.info('공유할 카드를 준비하는 중이에요…', '', { timeOut: 0, extendedTimeOut: 0 });
+        let list;
+        try { list = await prepare(); } finally { toastr.clear(busy); }
+        shareNow(list).catch(shareFail);
     });
     bindMaskSection(body, () => { redraw(); drawThumbs(); });
     bindCxTabs(body);
@@ -7131,7 +7161,7 @@ function openCardSeries(notes, name = '') {
     renderTints();
     redraw();
     Promise.all([loadFoxImage(), document.fonts?.ready?.catch?.(() => { }), ...items.map(it => cardAssets(it.n.mesId).then(a => { it.assets = a; }))])
-        .then(() => { if (canvas.isConnected) { clearTextCaches(); redraw(); drawThumbs(); } });
+        .then(() => { if (canvas.isConnected) { assetsVer++; clearTextCaches(); redraw(); drawThumbs(); } });
     setTimeout(drawThumbs, 60);
 }
 
@@ -7527,7 +7557,29 @@ async function readChatFile(id) {
     const arr = await res.json();
     if (!Array.isArray(arr)) return { meta: {}, messages: [] };
     const head = arr.length && Object.hasOwn(arr[0] || {}, 'chat_metadata');
-    return { meta: head ? arr[0].chat_metadata || {} : {}, messages: head ? arr.slice(1) : arr };
+    const meta = head ? arr[0].chat_metadata || {} : {};
+    return { meta, messages: slimMessages(meta, head ? arr.slice(1) : arr) };
+}
+
+/**
+ * The library only shows a few lines of another chat (the messages a whole-message note or a nameless
+ * bookmark points at) and when it was last written. Keep just those, not the whole chat: a phone
+ * holding every chat of a long story in memory slows down or closes the page.
+ */
+function slimMessages(meta, messages) {
+    const d = cleanData(meta?.[META_KEY]);
+    const need = new Set([...d.notes.filter(n => n.start == null).map(n => n.mesId), ...d.bookmarks.filter(b => !b.label).map(b => b.mesId)]);
+    const out = new Array(messages.length);                  // same length and numbers, empty where nothing is needed
+    for (const i of need) if (messages[i]) out[i] = { mes: String(messages[i].mes ?? '').slice(0, 20000) };
+    const lastAt = messages.length - 1;
+    if (lastAt >= 0) out[lastAt] = { ...(out[lastAt] || {}), send_date: messages[lastAt]?.send_date };
+    return out;
+}
+const LIBRARY_CACHE_MAX = 200;
+function libraryRemember(k, v) {
+    library.cache.delete(k);
+    library.cache.set(k, v);
+    while (library.cache.size > LIBRARY_CACHE_MAX) library.cache.delete(library.cache.keys().next().value);
 }
 
 async function loadLibrary(force = false) {
@@ -7558,7 +7610,7 @@ async function loadLibrary(force = false) {
                 try {
                     const f = await readChatFile(id);
                     x.chat_metadata = f.meta; x.__messages = f.messages;
-                    library.cache.set(`${key}|${id}`, { stamp, meta: f.meta, messages: f.messages });
+                    libraryRemember(`${key}|${id}`, { stamp, meta: f.meta, messages: f.messages });
                 } catch { x.chat_metadata = {}; }
             }));
         }
@@ -7589,7 +7641,7 @@ function needTexts(ch) {
     const key = libraryKey();
     readChatFile(ch.id).then(f => {
         ch.messages = f.messages;
-        library.cache.set(`${key}|${ch.id}`, { stamp: library.cache.get(`${key}|${ch.id}`)?.stamp ?? '', meta: f.meta, messages: f.messages });
+        libraryRemember(`${key}|${ch.id}`, { stamp: library.cache.get(`${key}|${ch.id}`)?.stamp ?? '', meta: f.meta, messages: f.messages });
     }).catch(() => { ch.messages = []; }).finally(() => {
         library.reading.delete(ch.id);
         if (ui.tab === 'library') refreshPanel();
@@ -8114,6 +8166,32 @@ function registerCommands() {
 
 // ---------------------------------------------------------------- wiring
 
+/** A translation typed while the chat was swapped away: waits in the settings until its chat is open again. */
+function keepPendingTrans(chat, id, trans) {
+    if (!chat || !id) return;
+    const s = settings();
+    const list = (Array.isArray(s.pendingTrans) ? s.pendingTrans : []).filter(p => !(p.chat === chat && p.id === id));
+    list.push({ chat, id, trans: String(trans).slice(0, 20000), at: Date.now() });
+    s.pendingTrans = list.slice(-20);
+    saveSettings();
+}
+function applyPendingTrans() {
+    const s = settings();
+    if (!Array.isArray(s.pendingTrans) || !s.pendingTrans.length || !hasChat()) return;
+    const here = ctx().getCurrentChatId?.();
+    const week = Date.now() - 7 * 864e5;
+    let used = 0;
+    s.pendingTrans = s.pendingTrans.filter(p => {
+        if (!p || p.at < week) return false;                       // too old: forget it
+        if (p.chat !== here) return true;
+        const n = getNote(p.id);
+        if (n) { if (p.trans) n.trans = p.trans; else delete n.trans; used++; }
+        return false;
+    });
+    saveSettings();
+    if (used) { persist(); refreshPanel(); toastr.info(`🦊 저장이 덜 된 번역 ${used}개를 노트에 넣어 뒀어요.`); }
+}
+
 function onChatChanged() {
     hideSelPopup();
     closeModal();
@@ -8123,6 +8201,7 @@ function onChatChanged() {
     library.at = 0;
     stopDecorateLater();
     reconcile();
+    applyPendingTrans();
     setTimeout(decorateAll, 50);
     refreshPanel();
     runPendingJump();
