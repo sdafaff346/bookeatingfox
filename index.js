@@ -37,6 +37,8 @@ const DEFAULTS = Object.freeze({
     dailyHidden: {},      // chat id → day it was dismissed
     bmSort: 'story',      // bookmarks: 'story' | 'mine'
     summaryTint: 0,
+    resumeRead: true,         // v1.25: opening a chat offers to go back to where you were reading
+    readAt: {},               // chat id → { m: message at the top of the view, at: when }
     farReader: true,          // far-away (not yet drawn) messages open in a reading window first
     panel: null,
     sheetH: 0.62,
@@ -47,7 +49,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.24.2';
+const VERSION = '1.25.0';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -2606,7 +2608,11 @@ function setCurrentSwaps(list) {
     s.cardSwapsBy[maskKey()] = list;
     saveSettings();
 }
-const activeSwaps = (list = currentSwaps()) => list.filter(r => r && r.on !== false && String(r.from || '').trim()).map(r => ({ from: String(r.from).trim(), to: String(r.to ?? '').trim() }));
+const activeSwaps = (list = currentSwaps()) => list.filter(r => r && r.on !== false && String(r.from || '').trim()).map(r => ({ from: String(r.from).trim(), to: String(r.to ?? '').trim(), read: String(r.read || '').trim(), readFrom: String(r.readFrom || '').trim() }));
+/** v1.25 · 漢字 has no sound to pick 은/는 from: the user writes how it is read (林远 → 임원). */
+const HANJA_END = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF][\s"'“”‘’」』)]*$/u;
+const needsReading = (word) => HANJA_END.test(String(word || '').trim());
+const soundOf = (word, read) => batchimOf(read && needsReading(word) ? read : word);
 
 /**
  * Swap words in one text, all rules at once (so 민준↔깡캐 can trade places), and fix what hangs on them.
@@ -2644,7 +2650,7 @@ function swapText(text, rules = activeSwaps()) {
         }
         out += to;
         i += hit.from.length;
-        const fit = refitJosa(src.slice(i, i + 6), batchimOf(hit.from), to ? batchimOf(to) : null);
+        const fit = refitJosa(src.slice(i, i + 6), soundOf(hit.from, hit.readFrom), to ? soundOf(to, hit.read) : null);
         if (fit) { out += fit[1]; i += fit[0]; }
     }
     return out;
@@ -3088,16 +3094,21 @@ function swapSectionHtml(who) {
     </section>`;
 }
 /** 민준은 · 민준이 · 민준을 → 깡캐는 · 깡캐가 · 깡캐를 */
-function swapExample(from, to) {
+function swapExample(from, to, read = '', readFrom = '') {
     from = String(from || '').trim(); to = String(to || '').trim();
     if (!from) return '';
     if (!to) return '카드에서 이 말을 지워요.';
-    const b = batchimOf(from), nb = batchimOf(to);
+    const b = soundOf(from, readFrom), nb = soundOf(to, read);
     if (/^[A-Za-z0-9]/.test(from) && /^[A-Za-z0-9]/.test(to)) { const en = `${articleFor(from)} ${from}`; return `${esc(en)} <i class="fa-solid fa-arrow-right"></i> <b>${esc(swapText(en, [{ from, to }]))}</b>`; }
-    if (b === null || nb === null) return nb === null && HANGUL.test(from) ? '뒤에 붙은 조사는 그대로 둬요 (한자는 읽는 법을 몰라서요).' : '';
+    if (b === null || nb === null) return nb === null && HANGUL.test(from) ? '뒤에 붙은 조사는 그대로 둬요. 아래 "읽는 법"에 한글로 적으면 조사도 맞춰요.' : '';
     const pick = (x, y) => b ? x : y;
     const one = `${from}${pick('은', '는')} · ${from}${pick('이', '가')} · ${from}${pick('을', '를')} · ${from}${b === 'l' || !b ? '로' : '으로'}`;
-    return `${esc(one)} <i class="fa-solid fa-arrow-right"></i> <b>${esc(swapText(one, [{ from, to }]))}</b>`;
+    return `${esc(one)} <i class="fa-solid fa-arrow-right"></i> <b>${esc(swapText(one, [{ from, to, read, readFrom }]))}</b>`;
+}
+/** 林远 읽는 법 [임원] — only for a side that ends in 漢字. */
+function swapReadHtml(r) {
+    const box = (word, key, val) => `<label class="stbs-swap-read"><span>${esc(word)} 읽는 법</span><input class="text_pole" data-swap-${key} value="${esc(val || '')}" placeholder="한글로 (예: 임원)" aria-label="${esc(word)} 읽는 법"></label>`;
+    return (needsReading(r.from) ? box(String(r.from).trim(), 'readfrom', r.readFrom) : '') + (needsReading(r.to) ? box(String(r.to).trim(), 'read', r.read) : '');
 }
 function swapRowsHtml() {
     const list = currentSwaps();
@@ -3110,7 +3121,8 @@ function swapRowsHtml() {
             <i class="fa-solid fa-arrow-right stbs-swap-arrow"></i>
             <input class="text_pole" data-swap-to value="${esc(r.to || '')}" placeholder="바꿀 말" aria-label="바꿀 말">
             <button type="button" class="stbs-swap-del" data-swap-del title="지우기"><i class="fa-solid fa-xmark"></i></button>
-            <div class="stbs-swap-eg">${swapExample(r.from, r.to)}</div>
+            <div class="stbs-swap-reads">${swapReadHtml(r)}</div>
+            <div class="stbs-swap-eg">${swapExample(r.from, r.to, r.read, r.readFrom)}</div>
         </div>`).join('');
     return `${rows}<div class="stbs-mask-sugg stbs-swap-add">
             <button type="button" class="stbs-chip" data-swap-new><i class="fa-solid fa-plus"></i> 바꿀 말 추가</button>
@@ -3142,15 +3154,27 @@ function bindSwapSection(body, redraw) {
         if (e.target.closest('[data-swap-on]')) { e.stopPropagation(); list[k] = { ...list[k], on: list[k].on === false }; setCurrentSwaps(list); repaint(); redraw(); }
     });
     box.addEventListener('input', (e) => {
-        const inp = e.target.closest('[data-swap-from], [data-swap-to]');
+        const inp = e.target.closest('[data-swap-from], [data-swap-to], [data-swap-read], [data-swap-readfrom]');
         if (!inp) return;
         e.stopPropagation();
         const k = rowOf(inp), list = currentSwaps().slice();
         if (!list[k]) return;
-        list[k] = { ...list[k], [inp.hasAttribute('data-swap-from') ? 'from' : 'to']: inp.value };
+        const key = inp.hasAttribute('data-swap-from') ? 'from' : inp.hasAttribute('data-swap-to') ? 'to' : inp.hasAttribute('data-swap-read') ? 'read' : 'readFrom';
+        list[k] = { ...list[k], [key]: key.startsWith('read') ? inp.value.replace(/[^가-힣\s]/g, '') : inp.value };
         setCurrentSwaps(list);
-        const eg = inp.closest('[data-swap-i]')?.querySelector('.stbs-swap-eg');
-        if (eg) eg.innerHTML = swapExample(list[k].from, list[k].to);
+        const row = inp.closest('[data-swap-i]');
+        // the 읽는 법 boxes come and go as a word gains or loses its 漢字 ending
+        const reads = row?.querySelector('.stbs-swap-reads');
+        if (reads && (key === 'from' || key === 'to')) {
+            const want = swapReadHtml(list[k]);
+            const have = [...reads.querySelectorAll('input')].map(x => x.dataset.swapRead !== undefined ? 'read' : 'readfrom').join();
+            const tmp = document.createElement('div'); tmp.innerHTML = want;
+            const next = [...tmp.querySelectorAll('input')].map(x => x.dataset.swapRead !== undefined ? 'read' : 'readfrom').join();
+            if (have !== next) reads.innerHTML = want;
+            else reads.querySelectorAll('.stbs-swap-read span').forEach((sp, n) => { sp.textContent = `${tmp.querySelectorAll('.stbs-swap-read span')[n]?.textContent || ''}`; });
+        }
+        const eg = row?.querySelector('.stbs-swap-eg');
+        if (eg) eg.innerHTML = swapExample(list[k].from, list[k].to, list[k].read, list[k].readFrom);
         later();
     });
     // typing in the boxes must not reach SillyTavern's own shortcuts
@@ -5540,7 +5564,23 @@ const CARD_SHOW = [['who', '화자 이름'], ['title', '캐릭터 이름(제목)
 const RATIO_NAMES = { '4:5': '4:5 피드', '1:1': '1:1 정사각', '9:16': '9:16 스토리', auto: '길이 자동' };
 const CARD_RATIO_KEYS = [...Object.keys(CARD_RATIOS), 'auto'];
 
-function openCard({ text, trans = '', mesId, who, note = null }) {
+/** v1.25 · the card settings one undo step remembers (everything that changes how the card looks). */
+const CARD_HIST_SKIP = new Set(['cardTab', 'cardPresets', 'cardMini']);
+function cardSettingsSnap(s) {
+    const out = {};
+    for (const k of Object.keys(s)) if (k.startsWith('card') && !CARD_HIST_SKIP.has(k)) out[k] = structuredClone(s[k]);
+    return out;
+}
+/** Can this browser hand picture files to the share sheet (phones: 사진에 저장 · 메시지 …)? */
+let shareFilesOk = null;
+function canShareFiles() {
+    if (shareFilesOk !== null) return shareFilesOk;
+    try { shareFilesOk = !!navigator.canShare?.({ files: [new File([new Uint8Array([137, 80, 78, 71])], 'a.png', { type: 'image/png' })] }); }
+    catch { shareFilesOk = false; }
+    return shareFilesOk;
+}
+
+function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _hist = null, _restored = false }) {
     const s = settings();
     if (note) { mesId = note.mesId; text = text || noteText(note); trans = trans || note.trans || ''; }
     const m = msg(mesId);
@@ -5567,7 +5607,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         date: mesDate(mesId),
         hl: s.colors[note?.color ?? 0] || s.colors[0] || '#ffe066',
     };
-    const chapter0 = mesId != null && sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '';
+    const chapter0 = chapter ?? (mesId != null && sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '');
     const who0 = who ?? speaker(mesId);
     const urls = avatarUrls(mesId);
     const assets = {};
@@ -5641,6 +5681,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             </div>
             <div class="stbs-cx-foot">
                 <div class="stbs-btn" id="stbs-card-copy"><i class="fa-solid fa-copy"></i> 이미지 복사</div>
+                ${canShareFiles() ? '<div class="stbs-btn" id="stbs-card-share" title="공유 창에서 사진에 저장하거나 메신저로 보내요"><i class="fa-solid fa-share-nodes"></i> 공유</div>' : ''}
                 <div class="stbs-btn stbs-primary" id="stbs-card-save"><i class="fa-solid fa-download"></i> PNG로 저장</div>
             </div>
         </div>`, { wide: 'x' });
@@ -5704,7 +5745,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
             ? `<i class="fa-solid fa-scissors"></i><span>${FIT.cut ? '한 장엔 너무 길어서 끝이 잘렸어요.' : '한 장엔 너무 길어서 글자가 작아졌어요.'}</span><button type="button" class="stbs-chip" data-split><i class="fa-solid fa-layer-group"></i> 여러 장으로 나눠 저장</button>`
             : `<i class="fa-solid fa-scissors"></i><span>끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
     };
-    const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; };
+    const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; canvas.dispatchEvent(new Event('stbs-drawn')); };
     // little live previews of every design, with this very text
     const thumbs = thumbPainter(body, () => {
         const inf = info();
@@ -5794,7 +5835,7 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
     const transCountSoon = debounce(transCount, 300);
     body.addEventListener('input', (e) => { redrawSoon(); thumbsSoon(); if (e.target === tr) saveTrans(); if (e.target === tr || e.target === ta) transCountSoon(); });
     // reopen the editor with the same words after a preset changed everything at once
-    const reopen = () => openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, note });
+    const reopen = () => { commit(); openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, chapter: chIn.value, note, _hist: hist }); };
     body.addEventListener('click', (e) => {
         const pdel = e.target.closest('[data-preset-del]');
         if (pdel) { e.stopPropagation(); s.cardPresets = presetsOf(s).filter(p => p.id !== pdel.dataset.presetDel); saveSettings(); pdel.closest('.stbs-preset')?.remove(); toastr.info('프리셋을 지웠어요.'); return; }
@@ -5937,9 +5978,92 @@ function openCard({ text, trans = '', mesId, who, note = null }) {
         document.fonts?.ready?.catch?.(() => { }),
     ]).then(() => { if (canvas.isConnected) { clearTextCaches(); redraw(); drawThumbs(); } });
     setTimeout(drawThumbs, 60);
+
+    // ---- v1.25 · 되돌리기 / 다시 하기: every change is one step (40 steps), across preset reopens too
+    const hist = _hist || { undo: [], redo: [], cur: null, curJ: '' };
+    const snap = () => ({ card: cardSettingsSnap(s), text: ta.value, trans: tr.value, who: whoIn.value, chapter: chIn.value });
+    const head = body.closest('.stbs-modal-box')?.querySelector('.stbs-modal-head');
+    const histBar = document.createElement('div');
+    histBar.className = 'stbs-hist';
+    histBar.innerHTML = '<button type="button" class="stbs-icon-btn" data-undo title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><i class="fa-solid fa-rotate-left"></i></button><button type="button" class="stbs-icon-btn" data-redo title="다시 하기 (Ctrl+Y)" aria-label="다시 하기"><i class="fa-solid fa-rotate-right"></i></button>';
+    head?.insertBefore(histBar, head.querySelector('[data-act="modal-close"]'));
+    const paintHist = () => {
+        histBar.querySelector('[data-undo]').disabled = !hist.undo.length;
+        histBar.querySelector('[data-redo]').disabled = !hist.redo.length;
+    };
+    function commit() {
+        if (!canvas.isConnected) return;
+        const n = snap(), j = JSON.stringify(n);
+        if (hist.cur && j === hist.curJ) return;
+        if (hist.cur) { hist.undo.push(hist.cur); if (hist.undo.length > 40) hist.undo.shift(); hist.redo.length = 0; }
+        hist.cur = n; hist.curJ = j;
+        paintHist();
+    }
+    const commitSoon = debounce(commit, 600);
+    ['input', 'click', 'change'].forEach(ev => body.addEventListener(ev, () => commitSoon(), true));
+    const restore = (state) => {
+        for (const k of Object.keys(s)) if (k.startsWith('card') && !CARD_HIST_SKIP.has(k) && !(k in state.card)) delete s[k];
+        Object.assign(s, structuredClone(state.card));
+        saveSettings();
+        hist.cur = state; hist.curJ = JSON.stringify(state);
+        openCard({ text: state.text, trans: state.trans, mesId, who: state.who, chapter: state.chapter, note, _hist: hist, _restored: true });
+    };
+    const step = (back) => {
+        commit();   // a change still waiting to be counted is a step of its own
+        const from = back ? hist.undo : hist.redo, to = back ? hist.redo : hist.undo;
+        if (!from.length) { toastr.info(back ? '더 되돌릴 게 없어요.' : '다시 할 게 없어요.'); return; }
+        to.push(hist.cur);
+        restore(from.pop());
+    };
+    histBar.addEventListener('click', (e) => {
+        if (e.target.closest('[data-undo]')) { e.stopPropagation(); step(true); }
+        else if (e.target.closest('[data-redo]')) { e.stopPropagation(); step(false); }
+    });
+    // Ctrl/⌘+Z outside the text boxes (inside them it undoes typing, as always)
+    body.closest('#stbs-modal')?.addEventListener('keydown', (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.closest?.('textarea, input')) return;
+        const k = e.key.toLowerCase();
+        if (k === 'z' || k === 'y') { e.preventDefault(); e.stopPropagation(); step(k === 'z' && !e.shiftKey); }
+    });
+    if (_restored) { hist.cur = snap(); hist.curJ = JSON.stringify(hist.cur); if (note) saveTrans(); }
+    else commit();
+    paintHist();
+
+    // ---- v1.25 · 공유 (한 장): the picture is made ahead, so the share sheet opens inside the tap (iPhone)
+    const shareBtn = body.querySelector('#stbs-card-share');
+    if (!shareBtn) return;
+    let shareReady = null, drawGen = 0;
+    const prepShare = () => {
+        if (!canvas.isConnected || lastFit.cut) return Promise.resolve(null);
+        const gen = drawGen;
+        return new Promise(r => canvas.toBlob(r, 'image/png')).then(b => {
+            if (b && gen === drawGen) shareReady = { gen, file: new File([b], `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`, { type: 'image/png' }) };
+            return b;
+        });
+    };
+    const readySoon = debounce(prepShare, 900);
+    // every drawing makes the prepared picture old
+    canvas.addEventListener('stbs-drawn', () => { drawGen++; shareReady = null; readySoon(); });
+    shareBtn.addEventListener('click', async () => {
+        if (needText()) return;
+        if (lastFit.cut && s.cardRatio === 'auto') { toastr.info('한 장엔 너무 길어요. 여러 장으로 나눠 저장해 주세요.'); return; }
+        const go = (file) => navigator.share({ files: [file] }).catch(err => {
+            if (err?.name === 'AbortError') return;
+            if (err?.name === 'NotAllowedError') toastr.info('카드 준비가 끝났어요. 공유를 한 번 더 눌러 주세요.');
+            else toastr.warning('이 브라우저에서는 공유가 안 돼요. PNG로 저장을 써 주세요.');
+        });
+        if (shareReady?.gen === drawGen) { go(shareReady.file); return; }
+        const busy = toastr.info('공유할 카드를 준비하는 중이에요…', '', { timeOut: 0, extendedTimeOut: 0 });
+        const b = await prepShare();
+        toastr.clear(busy);
+        if (!b || !shareReady) { toastr.warning(CARD_FAIL_MSG); return; }
+        go(shareReady.file);
+    });
+    readySoon();
 }
 
 // ---------------------------------------------------------------- panel
+
 
 const TABS = [
     ['toc', 'fa-list-ol', '목차'],
@@ -7865,7 +7989,12 @@ function openExport() {
         <div class="stbs-btn stbs-wide-btn" data-x="json"><i class="fa-solid fa-floppy-disk"></i> 백업 파일(.json) 저장</div>
         <div class="stbs-btn stbs-wide-btn" data-x="import"><i class="fa-solid fa-file-import"></i> 백업 불러오기</div>
         <div class="stbs-muted">불러오면 지금 데이터에 합쳐져요. (같은 항목은 건너뜀)</div>
-        <input type="file" id="stbs-import-file" accept=".json,application/json" hidden>`);
+        <input type="file" id="stbs-import-file" accept=".json,application/json" hidden>
+        <div class="stbs-x-sec">명대사 카드 꾸밈 <span class="stbs-dim">모든 캐릭터</span></div>
+        <div class="stbs-btn stbs-wide-btn" data-x="card-out"><i class="fa-solid fa-palette"></i> 카드 꾸밈 저장(.json)</div>
+        <div class="stbs-btn stbs-wide-btn" data-x="card-in"><i class="fa-solid fa-file-import"></i> 카드 꾸밈 불러오기</div>
+        <div class="stbs-muted">내 프리셋, 이름 바꾸기·가리기 목록, 이름별 테이프, 지금 디자인·색·꾸미기를 한 파일로 옮겨요. 다른 기기나 새로 설치한 실리태번에서 불러오면 그대로 이어 써요.</div>
+        <input type="file" id="stbs-card-file" accept=".json,application/json" hidden>`);
     const name = safeFileName(ctx().getCurrentChatId());
     body.addEventListener('click', (e) => {
         const x = e.target.closest('[data-x]')?.dataset.x;
@@ -7875,6 +8004,24 @@ function openExport() {
             download(`${name}_책먹는여우백업.json`, new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
         }
         if (x === 'import') body.querySelector('#stbs-import-file').click();
+        if (x === 'card-out') download(`책먹는여우_카드꾸밈_${fmtDate(Date.now())}.json`, new Blob([JSON.stringify(cardLookExport(), null, 2)], { type: 'application/json' }));
+        if (x === 'card-in') body.querySelector('#stbs-card-file').click();
+    });
+    body.querySelector('#stbs-card-file').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        let json;
+        try {
+            if (file.size > 4e6) throw new Error('big');
+            json = JSON.parse(await file.text());
+            if (json?.format !== 'st-bookshelf-card' || !json.settings || typeof json.settings !== 'object') throw new Error('format');
+        } catch { toastr.error('책 먹는 여우 카드 꾸밈 파일이 아니에요.'); return; }
+        const look = await ctx().Popup.show.confirm('🦊 카드 꾸밈 불러오기',
+            '프리셋·이름 바꾸기·가리기 목록은 지금 것에 <b>합쳐요</b>(같은 건 건너뜀).<br><br>지금 쓰는 <b>디자인·색·크기·꾸미기</b>도 파일에 저장된 것으로 바꿀까요?<br><small>「아니요」를 누르면 목록만 합쳐요.</small>');
+        const r = cardLookImport(json.settings, !!look);
+        closeModal();
+        toastr.success(`카드 꾸밈을 불러왔어요. 프리셋 ${r.presets}개 · 바꾸기 ${r.swaps}줄 · 가릴 이름 ${r.masks}개를 더했어요.${r.full ? ' 프리셋이 꽉 차서 일부는 못 넣었어요.' : ''}`, '', { timeOut: 6000 });
     });
     body.querySelector('#stbs-import-file').addEventListener('change', async (e) => {
         const file = e.target.files?.[0];
@@ -7917,6 +8064,87 @@ function openExport() {
     });
 }
 
+/** v1.25 · 카드 꾸밈을 파일로: every card setting (all characters), so it moves to another device in one go. */
+const CARD_LOOK_SKIP = new Set(['cardTab', 'cardMini', 'cardMaskTapeV', 'cardMasksMoved', 'cardMasks', 'cardTheme']);   // screen state and one-time move marks stay on each device
+const CARD_LOOK_MERGE = new Set(['cardPresets', 'cardSwapsBy', 'cardMasksBy', 'cardMaskStyleBy']);
+function cardLookExport() {
+    const s = settings(), out = {};
+    for (const k of Object.keys(s)) if (k.startsWith('card') && !CARD_LOOK_SKIP.has(k)) out[k] = structuredClone(s[k]);
+    return { format: 'st-bookshelf-card', version: 1, app: VERSION, exportedAt: new Date().toISOString(), settings: out };
+}
+function cardLookImport(src, look) {
+    const s = settings();
+    const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    const r = { presets: 0, swaps: 0, masks: 0, full: false };
+    // 내 프리셋: new ones go at the end, up to the limit
+    const have = presetsOf(s), ids = new Set(have.map(p => p.id));
+    for (const p of Array.isArray(src.cardPresets) ? src.cardPresets : []) {
+        if (!isObj(p) || !CARD_LAYOUTS[p.layout] || ids.has(p.id)) continue;
+        if (have.length >= PRESET_MAX) { r.full = true; break; }
+        const copy = structuredClone(p);
+        copy.id = typeof p.id === 'string' && ID_RE.test(p.id) ? p.id : uid();
+        copy.name = str(p.name, 40) || '프리셋';
+        have.push(copy); ids.add(copy.id); r.presets++;
+    }
+    // 이름 바꾸기: per character, rows whose 원래 말 isn't there yet
+    if (isObj(src.cardSwapsBy)) {
+        if (!isObj(s.cardSwapsBy)) s.cardSwapsBy = {};
+        for (const [key, rows] of Object.entries(src.cardSwapsBy)) {
+            if (!Array.isArray(rows)) continue;
+            const mine = Array.isArray(s.cardSwapsBy[key]) ? s.cardSwapsBy[key] : [];
+            const seen = new Set(mine.map(x => String(x?.from || '').trim()));
+            for (const x of rows) {
+                const from = str(x?.from, 60).trim();
+                if (!from || seen.has(from)) continue;
+                const row = { from, to: str(x.to, 60), on: x.on !== false };
+                if (str(x.read, 30)) row.read = str(x.read, 30);
+                if (str(x.readFrom, 30)) row.readFrom = str(x.readFrom, 30);
+                mine.push(row); seen.add(from); r.swaps++;
+            }
+            if (mine.length) s.cardSwapsBy[key] = mine.slice(0, 40);
+        }
+    }
+    // 이름 가리기: per character, words not listed yet
+    if (isObj(src.cardMasksBy)) {
+        if (!isObj(s.cardMasksBy)) s.cardMasksBy = {};
+        for (const [key, raw] of Object.entries(src.cardMasksBy)) {
+            if (typeof raw !== 'string') continue;
+            const mine = maskWords(s.cardMasksBy[key] || '');
+            const add = maskWords(raw).filter(w => !mine.includes(w));
+            if (!add.length) continue;
+            s.cardMasksBy[key] = [...mine, ...add].join(', ');
+            r.masks += add.length;
+        }
+    }
+    // 이름별 테이프: names that have no tape of their own here
+    if (isObj(src.cardMaskStyleBy)) {
+        if (!isObj(s.cardMaskStyleBy)) s.cardMaskStyleBy = {};
+        for (const [key, names] of Object.entries(src.cardMaskStyleBy)) {
+            if (!isObj(names)) continue;
+            const mine = isObj(s.cardMaskStyleBy[key]) ? s.cardMaskStyleBy[key] : (s.cardMaskStyleBy[key] = {});
+            for (const [name, v] of Object.entries(names)) {
+                if (name in mine || !isObj(v)) continue;
+                const tape = int(v.tape, 0, MASK_TAPES.length - 1);
+                if (tape === null) continue;
+                mine[name] = { tape, color: /^#[0-9a-f]{6}$/i.test(v.color || '') ? v.color : '' };
+            }
+        }
+    }
+    // the look itself: only on request, and only values shaped like what is here
+    if (look) {
+        for (const [k, v] of Object.entries(src)) {
+            if (!k.startsWith('card') || CARD_LOOK_SKIP.has(k) || CARD_LOOK_MERGE.has(k)) continue;
+            const cur = s[k];
+            if (cur !== undefined && (typeof cur !== typeof v || Array.isArray(cur) !== Array.isArray(v))) continue;
+            s[k] = structuredClone(v);
+        }
+        if (!CARD_LAYOUTS[s.cardLayout]) delete s.cardLayout;
+        cardStyleOf(s); cardCustomOf(s);
+    }
+    saveSettings();
+    return r;
+}
+
 // ---------------------------------------------------------------- settings UI
 
 function buildSettingsUI() {
@@ -7939,6 +8167,7 @@ function buildSettingsUI() {
                 <label class="checkbox_label"><input type="checkbox" data-set="showRibbon"> <span>책갈피 꽂은 메시지에 리본 표시</span></label>
                 <label class="checkbox_label"><input type="checkbox" data-set="farReader"> <span>멀리 있는 옛날 메시지는 미리 읽기 창으로 먼저 보기</span></label>
                 <label class="checkbox_label"><input type="checkbox" data-set="dailyLine"> <span>패널 맨 위에 오늘의 문장 보이기</span></label>
+                <label class="checkbox_label"><input type="checkbox" data-set="resumeRead"> <span>채팅을 열면 지난번 읽던 자리로 이어 읽기 알려 주기</span></label>
                 <div class="stbs-set-row"><span>패널 테마</span>
                     <select class="text_pole stbs-select" data-set-theme>${Object.entries(PANEL_THEMES).map(([k, v]) => `<option value="${k}" ${s.theme === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
                 </div>
@@ -8192,7 +8421,46 @@ function applyPendingTrans() {
     if (used) { persist(); refreshPanel(); toastr.info(`🦊 저장이 덜 된 번역 ${used}개를 노트에 넣어 뒀어요.`); }
 }
 
+// ---- v1.25 · 이어 읽기: remember the message you were reading (your own scrolling only), offer it on the next visit
+let lastReadInput = 0, ownScroll = false, resumeToast = null;
+function noteReadPlace() {
+    // SillyTavern scrolling by itself is not reading; a flick that glides on after the finger is gone still is
+    if (!hasChat() || !ownScroll) return;
+    ownScroll = false;
+    const id = ctx().getCurrentChatId?.(), m = viewMesId();
+    if (!id || m == null) return;
+    rememberReadAt(id, m);
+}
+function rememberReadAt(id, m) {
+    const s = settings();
+    if (!s.readAt || typeof s.readAt !== 'object' || Array.isArray(s.readAt)) s.readAt = {};
+    if (s.readAt[id]?.m === m) return;
+    delete s.readAt[id];
+    s.readAt[id] = { m, at: Date.now() };
+    const keys = Object.keys(s.readAt);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 150))) delete s.readAt[k];
+    saveSettings();
+}
+function offerResume() {
+    ownScroll = false;
+    if (resumeToast) { toastr.clear(resumeToast); resumeToast = null; }
+    const s = settings(), id = ctx().getCurrentChatId?.();
+    if (!s.resumeRead || !id || pendingJump?.chatId === id) return;
+    const m = s.readAt?.[id]?.m, n = ctx().chat?.length ?? 0;
+    if (!Number.isInteger(m) || m >= n - 2) return;                 // you had read to the end
+    setTimeout(() => {
+        if (ctx().getCurrentChatId?.() !== id || pendingJump || jumpBusy) return;
+        const el = document.querySelector(`#chat .mes[mesid="${m}"]`), r = el?.getBoundingClientRect();
+        if (r && r.bottom > 0 && r.top < innerHeight) return;            // already in sight
+        resumeToast = toastr.info(`#${m}번 메시지까지 읽었어요. 여기를 누르면 이어서 읽어요.`, '🦊 이어 읽기', {
+            timeOut: 9000, extendedTimeOut: 4000, closeButton: true,
+            onclick: () => { resumeToast = null; lastReadInput = Date.now(); jumpTo(m); },
+        });
+    }, 900);
+}
+
 function onChatChanged() {
+    offerResume();
     hideSelPopup();
     closeModal();
     staleNotes.clear();
@@ -8212,6 +8480,13 @@ function bindGlobal() {
     // every SillyTavern event starts from fresh state (it may have just swapped the chat)
     const eventSource = { on: (ev, fn) => ctx().eventSource.on(ev, (...a) => { ctxMemo = null; return fn(...a); }) };
     eventSource.on(E.CHAT_CHANGED, onChatChanged);
+    // 이어 읽기: only scrolling you do counts; sending a message means you are at the end
+    const chatEl = $id('chat');
+    const markInput = () => { lastReadInput = Date.now(); };
+    ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach(ev => (ev === 'keydown' ? document : chatEl)?.addEventListener(ev, markInput, { passive: true }));
+    const placeSoon = debounce(noteReadPlace, 1200);
+    chatEl?.addEventListener('scroll', () => { if (Date.now() - lastReadInput < 2500) ownScroll = true; placeSoon(); }, { passive: true });
+    if (E.MESSAGE_SENT) eventSource.on(E.MESSAGE_SENT, () => { const id = ctx().getCurrentChatId?.(); const n = ctx().chat?.length ?? 0; if (id && n) rememberReadAt(id, n - 1); });
     // the user is writing / a reply is coming: stop holding the old position so the chat can follow
     for (const ev of [E.CHAT_CHANGED, E.MESSAGE_SENT, E.GENERATION_STARTED]) if (ev) eventSource.on(ev, () => { releaseHold?.('chat activity'); releaseGuard?.('chat activity'); });
     const one = (id) => { const i = Number(id); if (!isNaN(i)) { decorateMessage(i); if (data().chapters.some(c => c.mesId === i)) decorateChapters(); } };

@@ -1664,3 +1664,21 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
     padding-top: max(0px, calc((1lh - 1.2em) / 2)) !important;
     padding-bottom: max(0px, calc((1lh - 1.2em) / 2)) !important;
 }
+
+/* ================= v1.25.0 · 되돌리기 · 한 장 공유 · 읽는 법 · 카드 꾸밈 파일 ================= */
+.stbs-modal-head .stbs-hist { display: flex; gap: 2px; margin-left: auto; margin-right: 4px; }
+.stbs-hist .stbs-icon-btn { all: unset; cursor: pointer; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: 16px; color: var(--stbs-fg); }
+.stbs-hist .stbs-icon-btn:hover:not(:disabled), .stbs-hist .stbs-icon-btn:focus-visible { background: var(--stbs-accent-soft); color: var(--stbs-accent-ink); }
+.stbs-hist .stbs-icon-btn:disabled { opacity: .3; cursor: default; }
+/* three buttons on a phone: share sits between copy and save, labels stay on one line */
+.stbs-cx-foot .stbs-btn { white-space: nowrap; }
+@media (max-width: 800px) {
+    .stbs-cx-foot:has(#stbs-card-share) { gap: 6px; padding-left: 10px; padding-right: 10px; }
+    .stbs-cx-foot:has(#stbs-card-share) .stbs-btn { padding-left: 6px; padding-right: 6px; font-size: 13.5px; gap: 5px; }
+}
+/* 林远 읽는 법 [임원] under a swap row */
+.stbs-swap-reads { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+.stbs-swap-reads:empty { display: none; }
+.stbs-swap-read { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; margin: 0; font-size: 13px; }
+.stbs-swap-read span { opacity: .8; word-break: keep-all; }
+.stbs-x-sec { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--stbs-line); font-weight: 700; font-family: var(--stbs-ui-font, inherit); }
