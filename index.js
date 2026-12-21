@@ -49,7 +49,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.25.0';
+const VERSION = '1.25.1';
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -1586,6 +1586,12 @@ function enhanceCardView(body) {
         paint();
     });
     v.appendChild(btn);
+    // v1.25.1 · a long card fades out at the bottom of the preview while more of it is below
+    const stage = v.querySelector('.stbs-cx-stage');
+    const more = () => stage && v.classList.toggle('more', stage.scrollHeight - stage.scrollTop - stage.clientHeight > 4);
+    stage?.addEventListener('scroll', more, { passive: true });
+    body.querySelector('#stbs-card-canvas')?.addEventListener('stbs-drawn', () => requestAnimationFrame(more));
+    setTimeout(more, 300);
     const typing = (el) => el?.matches?.('textarea, input:not([type]), input[type="text"], input[type="search"]');
     body.addEventListener('focusin', (e) => { if (isMobile() && typing(e.target)) v.classList.add('kb'); });
     body.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement) || !body.contains(document.activeElement)) v.classList.remove('kb'); }, 60));
@@ -5215,7 +5221,13 @@ function drawCard(canvas, info, layoutKey = 'underline', tintIdx = 0, ratio = '4
     // try heights on a tiny copy (same layout, a few pixels to paint), then draw the real one once
     const probe = drawCard.probe || (drawCard.probe = document.createElement('canvas'));
     const ok = (h) => { drawCardAt(probe, info, layoutKey, tintIdx, h, assets, 0.04); return !FIT.cut && FIT.fs >= Math.min(AUTO_FS, FIT.max); };
-    const final = (h) => drawCardAt(canvas, info, layoutKey, tintIdx, h, assets, scale);
+    const final = (h) => { canvas._autoH = h; drawCardAt(canvas, info, layoutKey, tintIdx, h, assets, scale); };
+    // v1.25.1 · while typing the height barely moves: start from this canvas's last height (2 tries instead of ~10)
+    const h0 = canvas._autoH;
+    if (h0 > AUTO_MIN && h0 < AUTO_MAX) {
+        if (ok(h0)) { if (!ok(Math.max(AUTO_MIN, h0 - 60))) return final(h0); }
+        else if (ok(h0 + 60)) return final(h0 + 60);
+    }
     if (ok(AUTO_MIN)) return final(AUTO_MIN);
     let lo = AUTO_MIN, hi = AUTO_MAX;
     if (!ok(hi)) return final(hi);          // too long even for the tallest card: drawn (cut), FIT.cut tells the editor
@@ -5360,6 +5372,22 @@ function cxTabsHtml(keys, cur) {
     return `<div class="stbs-cx-tabs" role="tablist">${keys.map(k => `<button type="button" role="tab" class="stbs-cx-tab ${k === cur ? 'on' : ''}" data-cxtab="${k}" aria-selected="${k === cur}"><i class="fa-solid ${CX_TABS[k][1]}"></i><span>${CX_TABS[k][0]}</span></button>`).join('')}</div>`;
 }
 const cxPane = (key, cur, html) => `<div class="stbs-cx-pane ${key === cur ? 'on' : ''}" data-pane="${key}" role="tabpanel">${html}</div>`;
+/** Size a text box to whole lines: as tall as its words (min 3 / 5 lines, max 8), never a half line at the bottom. */
+function fitTextBox(el) {
+    if (!el?.isConnected || !el.offsetParent) return;
+    const cs = getComputedStyle(el);
+    const lh = parseFloat(cs.lineHeight) || 22;
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const edge = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const min = el.classList.contains('stbs-trans') ? 3 : 5;
+    el.style.height = '0px';
+    const lines = Math.max(min, Math.min(8, Math.ceil((el.scrollHeight - pad - 1) / lh)));
+    el.style.height = `${Math.round(lines * lh + pad + edge)}px`;
+    fadeTextBox(el);
+}
+/** More words below than the box shows: fade the bottom edge instead of showing half a line. */
+function fadeTextBox(el) { el.classList.toggle('stbs-more', el.scrollHeight - el.scrollTop - el.clientHeight > 4); }
+
 function bindCxTabs(body) {
     const s = settings();
     const panes = body.querySelector('.stbs-cx-panes');
@@ -5375,6 +5403,18 @@ function bindCxTabs(body) {
         const b = e.target.closest('[data-cxtab]');
         if (b) { e.stopPropagation(); open(b.dataset.cxtab); b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
     });
+    // v1.25.1 · a soft shadow under the tabs while the options are scrolled, so cut rows read as "scrolls"
+    const side = panes?.closest('.stbs-cx-side');
+    const shade = () => side?.classList.toggle('scrolled', panes.scrollTop > 2);
+    panes?.addEventListener('scroll', shade, { passive: true });
+    body.addEventListener('stbs-cxtab', shade);
+    // text boxes in the editor show whole lines and grow with the words (up to 8 lines, then they scroll)
+    const fitAll = () => body.querySelectorAll('.stbs-cx textarea.stbs-textarea').forEach(fitTextBox);
+    body.addEventListener('input', (e) => { if (e.target.matches?.('textarea.stbs-textarea')) fitTextBox(e.target); });
+    body.addEventListener('scroll', (e) => { if (e.target.matches?.('textarea.stbs-textarea')) fadeTextBox(e.target); }, true);
+    body.addEventListener('stbs-cxtab', () => requestAnimationFrame(fitAll));
+    body.addEventListener('toggle', (e) => { if (e.target.matches?.('details')) requestAnimationFrame(fitAll); }, true);
+    requestAnimationFrame(fitAll);
     // a tab that does not exist in this editor (e.g. "글" in the many-cards one) → the first tab
     if (!body.querySelector('.stbs-cx-pane.on')) open(body.querySelector('[data-cxtab]')?.dataset.cxtab);
     return open;
@@ -5650,7 +5690,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
                     </div></div>
                     <textarea id="stbs-card-trans" class="text_pole stbs-textarea stbs-trans" rows="3" placeholder="여기 적은 문장이 작은 글씨로 함께 들어가요">${esc(trans)}</textarea>
                     <div class="stbs-cx-h stbs-cx-h2">번역 문단</div>
-                    <div class="stbs-seg stbs-seg-fill stbs-seg-wrap">
+                    <div class="stbs-seg stbs-seg-fill stbs-seg-wrap stbs-seg-tb">
                         <button type="button" data-tbreak="keep" title="처음 불러온 그대로">처음대로</button>
                         <button type="button" data-tbreak="sentence" title="문장마다 줄을 바꿔요">문장마다</button>
                         <button type="button" data-tbreak="flow" title="줄바꿈 없이 한 덩어리로">한 문단</button>
@@ -5745,14 +5785,17 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
             ? `<i class="fa-solid fa-scissors"></i><span>${FIT.cut ? '한 장엔 너무 길어서 끝이 잘렸어요.' : '한 장엔 너무 길어서 글자가 작아졌어요.'}</span><button type="button" class="stbs-chip" data-split><i class="fa-solid fa-layer-group"></i> 여러 장으로 나눠 저장</button>`
             : `<i class="fa-solid fa-scissors"></i><span>끝이 잘렸어요.</span><button type="button" class="stbs-chip" data-ratio="auto"><i class="fa-solid fa-arrows-up-down"></i> 길이 자동으로</button>`;
     };
-    const redraw = () => { drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; canvas.dispatchEvent(new Event('stbs-drawn')); };
+    let drawPending = false;   // a drawing is waiting for the fingers to pause (save · copy draw it first)
+    const redraw = () => { drawPending = false; drawCard(canvas, info(), layout, tint(layout), s.cardRatio, assets); ratioCss(); showFit(); if (s.cardRatio !== 'auto' && stage) stage.scrollTop = 0; canvas.dispatchEvent(new Event('stbs-drawn')); };
     // little live previews of every design, with this very text
     const thumbs = thumbPainter(body, () => {
         const inf = info();
         return (tc) => { const k = tc.dataset.thumb; drawCard(tc, inf, k, tint(k), '4:5', assets, 0.2); };
     });
     const drawThumbs = thumbs.now;
-    const redrawSoon = debounce(redraw, 120);
+    const redrawLater = debounce(() => { if (drawPending) redraw(); }, 120);
+    const redrawSoon = () => { drawPending = true; redrawLater(); };
+    const flushDraw = () => { if (drawPending) redraw(); };
     const thumbsSoon = thumbs.soon;
     // the note keeps its translation — but saving rewrites the whole chat file, so not on every key:
     // once typing pauses, and only if it really changed
@@ -5833,7 +5876,10 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
             : `원문 ${a}문단 · 번역 ${b}문단${s.cardTransMode === 'inter' ? ' — 남는 문단은 마지막 짝에 붙어요. 「원문에 맞추기」로 맞출 수 있어요.' : ''}`;
     };
     const transCountSoon = debounce(transCount, 300);
-    body.addEventListener('input', (e) => { redrawSoon(); thumbsSoon(); if (e.target === tr) saveTrans(); if (e.target === tr || e.target === ta) transCountSoon(); });
+    // typing: draw once the fingers pause (a long card on a phone can't keep up with every key)
+    const typeLater = debounce(() => { if (drawPending) redraw(); }, 300);
+    const typeSoon = () => { drawPending = true; typeLater(); };
+    body.addEventListener('input', (e) => { (e.target.matches?.('textarea, input:not([type]), input[type="text"]') ? typeSoon : redrawSoon)(); thumbsSoon(); if (e.target === tr) saveTrans(); if (e.target === tr || e.target === ta) transCountSoon(); });
     // reopen the editor with the same words after a preset changed everything at once
     const reopen = () => { commit(); openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, chapter: chIn.value, note, _hist: hist }); };
     body.addEventListener('click', (e) => {
@@ -5926,6 +5972,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     };
     body.querySelector('#stbs-card-save').addEventListener('click', () => {
         if (needText()) return;
+        flushDraw();
         if (lastFit.cut && s.cardRatio === 'auto') { saveSplit(); return; }
         saveCanvasPng(canvas, `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}.png`);
     });
@@ -5960,6 +6007,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     };
     body.querySelector('#stbs-card-copy').addEventListener('click', () => {
         if (needText()) return;
+        flushDraw();
         copyCanvasImage(canvas);
     });
     bindMaskSection(body, () => { redraw(); thumbsSoon(); });
@@ -5985,7 +6033,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     const head = body.closest('.stbs-modal-box')?.querySelector('.stbs-modal-head');
     const histBar = document.createElement('div');
     histBar.className = 'stbs-hist';
-    histBar.innerHTML = '<button type="button" class="stbs-icon-btn" data-undo title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><i class="fa-solid fa-rotate-left"></i></button><button type="button" class="stbs-icon-btn" data-redo title="다시 하기 (Ctrl+Y)" aria-label="다시 하기"><i class="fa-solid fa-rotate-right"></i></button>';
+    histBar.innerHTML = '<button type="button" class="stbs-icon-btn" data-undo title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><i class="fa-solid fa-reply"></i></button><button type="button" class="stbs-icon-btn" data-redo title="다시 하기 (Ctrl+Y)" aria-label="다시 하기"><i class="fa-solid fa-reply fa-flip-horizontal"></i></button>';
     head?.insertBefore(histBar, head.querySelector('[data-act="modal-close"]'));
     const paintHist = () => {
         histBar.querySelector('[data-undo]').disabled = !hist.undo.length;
@@ -6046,6 +6094,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     canvas.addEventListener('stbs-drawn', () => { drawGen++; shareReady = null; readySoon(); });
     shareBtn.addEventListener('click', async () => {
         if (needText()) return;
+        flushDraw();
         if (lastFit.cut && s.cardRatio === 'auto') { toastr.info('한 장엔 너무 길어요. 여러 장으로 나눠 저장해 주세요.'); return; }
         const go = (file) => navigator.share({ files: [file] }).catch(err => {
             if (err?.name === 'AbortError') return;

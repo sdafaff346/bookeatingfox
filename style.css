@@ -1682,3 +1682,28 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
 .stbs-swap-read { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; margin: 0; font-size: 13px; }
 .stbs-swap-read span { opacity: .8; word-break: keep-all; }
 .stbs-x-sec { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--stbs-line); font-weight: 700; font-family: var(--stbs-ui-font, inherit); }
+
+/* ---- v1.25.1 · 카드 편집 창 다듬기: 번역 칸, 버튼 줄, 접기 화살표, 스크롤 그림자 */
+.stbs-cx .stbs-textarea, .stbs-cx .stbs-textarea.stbs-trans { min-height: 0; }
+.stbs-cx-tabs { position: relative; z-index: 1; transition: box-shadow .15s; }
+.stbs-cx-side.scrolled .stbs-cx-tabs { box-shadow: 0 8px 12px -9px rgba(0, 0, 0, .55); }
+.stbs-cx-view.more .stbs-cx-stage { -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent); mask-image: linear-gradient(#000 calc(100% - 34px), transparent); }
+/* 접기: 「+ / ×」 대신 작은 화살표 (창 닫기 버튼처럼 보이지 않게) */
+details.stbs-cx-fold > summary { align-items: center; }
+details.stbs-cx-fold > summary::after {
+    content: ""; width: 7px; height: 7px; margin: 0 8px 4px auto; border-radius: 0; background: none;
+    border-right: 2px solid var(--stbs-muted); border-bottom: 2px solid var(--stbs-muted);
+    transform: rotate(45deg);
+}
+details.stbs-cx-fold[open] > summary::after { transform: translateY(4px) rotate(-135deg); }
+/* 순서 · 배치: 이름 칸을 맞추고 버튼은 줄을 꽉 채워서 */
+.stbs-cx-fold .stbs-cx-row { flex-wrap: nowrap; gap: 10px; }
+.stbs-cx-fold .stbs-cx-k { flex: 0 0 auto; min-width: 2.6em; }
+.stbs-cx-fold .stbs-cx-row > .stbs-seg { flex: 1 1 auto; display: flex; flex-wrap: nowrap; min-width: 0; }
+.stbs-cx-fold .stbs-cx-row > .stbs-seg button { flex: 1 1 0; min-width: 0; height: 32px; text-align: center; white-space: nowrap; padding: 0 6px; }
+/* 번역 문단: 큰 2칸 격자 대신 한 줄짜리 작은 버튼 (넘치면 다음 줄로) */
+.stbs-seg.stbs-seg-tb > button, .stbs-seg.stbs-seg-fill.stbs-seg-tb:has(> :nth-child(4)) > button { flex: 1 1 auto; min-height: 30px; padding: 4px 6px; font-size: calc(var(--stbs-fs, 14px) * 12 / 14); white-space: nowrap; }
+#stbs-modal #stbs-trans-count { margin-top: 0; }
+#stbs-modal #stbs-trans-count:empty { display: none; }
+.stbs-cx-fold > .stbs-chip[data-alt] { align-self: flex-start; }
+.stbs-cx textarea.stbs-textarea.stbs-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent calc(100% - 3px), #000 calc(100% - 3px)); mask-image: linear-gradient(#000 calc(100% - 26px), transparent calc(100% - 3px), #000 calc(100% - 3px)); }
