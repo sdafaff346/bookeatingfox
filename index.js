@@ -50,7 +50,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.25.2';
+const VERSION = '1.25.3';
 const HL_SIZES = { slim: '얇게', fit: '글자에 맞게', full: '줄 사이까지 꽉 차게' };
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
@@ -1919,37 +1919,6 @@ function styledWidth(g, s, st) {
     for (const r of styleRuns(s, st)) { if (r.b) g.font = bold; w += textWidth(g, r.t); g.font = base; }
     return w;
 }
-function wrapStyled(g, text, maxW) {
-    const lines = [];
-    const st = { b: false, h: false, u: false, c: false };
-    const W = (s) => styledWidth(g, s, { ...st });
-    const advance = (s) => styleRuns(s, st);
-    const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
-    for (const para of paras) {
-        if (!stripMarks(para).trim()) { advance(para); if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
-        const words = para.split(/(\s+)/);
-        let line = '', lw = 0;
-        for (const w of words) {
-            if (!w) continue;
-            const ww = W(w);
-            if (lw + ww <= maxW || !stripMarks(line).trim()) {
-                if (lw + ww > maxW) {
-                    for (const ch of w) {
-                        const cw = MK_RE.test(ch) ? 0 : W(ch);
-                        if (lw + cw > maxW && stripMarks(line)) { lines.push(line); line = ch; lw = cw; } else { line += ch; lw += cw; }
-                        advance(ch);
-                    }
-                } else { line += w; lw += ww; advance(w); }
-            } else {
-                lines.push(line.trimEnd());
-                line = w.trimStart(); lw = line ? W(line) : 0;
-                advance(w);
-            }
-        }
-        if (stripMarks(line).trim()) lines.push(line.trimEnd());
-    }
-    return lines;
-}
 /**
  * v1.23.1 line breaking for Korean, English, Japanese and Chinese.
  * - Korean and English break between words (Hangul words stay whole, like CSS word-break: keep-all;
@@ -2004,22 +1973,64 @@ function lineTokens(para) {
     tokenCache.set(para, out);
     return out;
 }
+/**
+ * v1.25.3 the same pieces for a paragraph with style switches in it: cut as if the switches were not there,
+ * then put each one back (a closing one stays with the word before it, an opening one goes with the word
+ * after it) and measure every piece in its own style. run.st / run.carry go on from paragraph to paragraph.
+ */
+function styledTokens(g, para, run) {
+    const plain = para.replace(MK_ALL, '');
+    const base = lineTokens(plain), words = [], ww = [], from = [];
+    const KEY = { [MK.b]: 'b', [MK.h]: 'h', [MK.u]: 'u', [MK.c]: 'c' };
+    const on = { ...run.st };
+    let p = 0, open = run.carry;
+    for (const ch of open) on[KEY[ch]] = !on[KEY[ch]];
+    const switches = () => {
+        for (; p < para.length && KEY[para[p]]; p++) {
+            const k = KEY[para[p]];
+            if (on[k] && words.length && !open.includes(para[p])) words[words.length - 1] += para[p]; else open += para[p];
+            on[k] = !on[k];
+        }
+    };
+    base.words.forEach((w, k) => {
+        words.push('');
+        for (const ch of w) {
+            // before the first letter a closing switch belongs to the word before
+            if (!words[k] && k) { const cur = words.pop(); switches(); words.push(cur); } else switches();
+            words[k] += open + ch; open = '';
+            p += ch.length;
+        }
+        for (const ch of base.seps[k]) { switches(); p += ch.length; }
+    });
+    while (p < para.length) { switches(); p++; }
+    run.carry = open;
+    for (const w of words) { from.push({ ...run.st }); ww.push(styledWidth(g, w, { ...run.st })); advanceStyle(w, run.st); }
+    return { words, seps: base.seps, plain: base.words, ww, from };
+}
 function wrapLinesRaw(g, text, maxW) {
-    if (MK_RE.test(text)) return wrapStyled(g, text, maxW);
+    const run = MK_RE.test(text) ? { st: { b: false, h: false, u: false, c: false }, carry: '' } : null;
     const lines = [];
     const W = (s) => textWidth(g, s);
     const hangOf = (w) => (HANG_RE.test(w) ? W(w.slice(-1)) : 0);
     const paras = String(text).replace(/\n{3,}/g, '\n\n').split('\n');
     for (const para of paras) {
-        if (!para.trim()) { if (lines.length && lines[lines.length - 1] !== '') lines.push(''); continue; }
+        if (!(run ? para.replace(MK_ALL, '') : para).trim()) {
+            if (run) run.carry += para.replace(/\s+/g, '');
+            if (lines.length && lines[lines.length - 1] !== '') lines.push('');
+            continue;
+        }
         const from = lines.length;
-        const { words, seps } = lineTokens(para);
+        const tok = run ? styledTokens(g, para, run) : lineTokens(para);
+        const { words, seps } = tok;
+        const wws = tok.ww || words.map(W), hws = (tok.plain || words).map(hangOf);
         let line = '', lw = 0, broke = false;
-        const charBreak = (w) => {
+        const charBreak = (k) => {
             // a word wider than the line (a URL, a long run without breaks): by characters, kinsoku kept
             broke = true;
-            for (const ch of w) {
-                const cw = W(ch);
+            const st = tok.from ? { ...tok.from[k] } : null;
+            for (const ch of words[k]) {
+                if (st && MK_RE.test(ch)) { line += ch; advanceStyle(ch, st); continue; }
+                const cw = st ? styledWidth(g, ch, { ...st }) : W(ch);
                 if (lw + cw > maxW && line && !(NO_START.test(ch) && lw + cw - maxW < cw * 1.01)) {
                     if (NO_END.test(line) && line.length > 1) { const last = [...line].pop(); line = line.slice(0, -last.length); lines.push(line); line = last + ch; lw = W(line); }
                     else { lines.push(line); line = ch; lw = cw; }
@@ -2027,18 +2038,18 @@ function wrapLinesRaw(g, text, maxW) {
             }
         };
         for (let k = 0; k < words.length; k++) {
-            const w = words[k], ww = W(w);
-            if (!line) { if (ww - hangOf(w) > maxW) charBreak(w); else { line = w; lw = ww; } continue; }
+            const w = words[k], ww = wws[k];
+            if (!line) { if (ww - hws[k] > maxW) charBreak(k); else { line = w; lw = ww; } continue; }
             const sep = seps[k - 1], sw = sep ? W(sep) : 0;
-            if (lw + sw + ww - hangOf(w) <= maxW) { line += sep + w; lw += sw + ww; continue; }
+            if (lw + sw + ww - hws[k] <= maxW) { line += sep + w; lw += sw + ww; continue; }
             lines.push(line.trimEnd());
             line = ''; lw = 0;
-            if (ww - hangOf(w) > maxW) charBreak(w); else { line = w; lw = ww; }
+            if (ww - hws[k] > maxW) charBreak(k); else { line = w; lw = ww; }
         }
         if (line.trim()) lines.push(line.trimEnd());
         const made = lines.length - from;
         if (made >= 2 && !broke) {
-            const better = balanceLines(words, seps, made, maxW, W, hangOf);
+            const better = balanceLines(words, seps, made, maxW, W, wws, hws);
             if (better) lines.splice(from, made, ...better);
         }
     }
@@ -2052,11 +2063,11 @@ function wrapLinesRaw(g, text, maxW) {
  * square of the room left in it; the last line counts less, and a very short last line costs a lot.
  * Returns null when it can't do better than the plain lines (or the words don't fit at all).
  */
-function balanceLines(words, seps, maxLines, maxW, W, hangOf) {
+function balanceLines(words, seps, maxLines, maxW, W, ww, hw) {
     if (!LOOK.balance) return null;
     const n = words.length;
     if (n < 3 || n > 900) return null;
-    const ww = words.map(W), sw = seps.map(s => (s ? W(s) : 0)), hw = words.map(hangOf);
+    const sw = seps.map(s => (s ? W(s) : 0));
     const cost = new Float64Array(n + 1).fill(Infinity), cnt = new Int32Array(n + 1), nxt = new Int32Array(n + 1);
     cost[n] = 0;
     for (let i = n - 1; i >= 0; i--) {
@@ -2224,8 +2235,9 @@ function drawCommunity(canvas, { text, trans = '', transFirst = false, who, chap
     text = stripMarks(text); trans = stripMarks(trans);
     const W = canvas.__stbsW || canvas.width, H = canvas.__stbsH || canvas.height;
     const g = canvas.getContext('2d');
-    const read = `${pageFonts().readFont}, sans-serif`;
-    const ui = `${pageFonts().uiFont}, sans-serif`;
+    const seen = [text, trans, who, chapter, commu.title, ...[].concat(commu.comments || [])].map(String);
+    const read = hanStack(`${pageFonts().readFont}, sans-serif`, seen);
+    const ui = hanStack(`${pageFonts().uiFont}, sans-serif`, seen);
     const r = seeded(commu.seed || 1);
     const views = 3000 + Math.floor(r() * 42000), ups = 180 + Math.floor(r() * 2400), downs = Math.floor(r() * 9);
     const cmCount = 24 + Math.floor(r() * 180);
@@ -4063,6 +4075,23 @@ function cardFontFamily(key) {
     const have = f.list.filter(fontInstalled).map(x => `"${x}"`);
     return [...have, f.generic].filter(Boolean).join(', ');
 }
+/**
+ * v1.25.3 Korean fonts miss many Chinese letters (时 伞 还), and the browser then borrows any font it finds,
+ * often a thin serif one. With Han letters on the card, name fitting fonts just before the generic one.
+ */
+const HAN_RE = /[㐀-䶿一-鿿豈-﫿]/;
+const HAN_FONTS = {
+    'sans-serif': { zh: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC"', ja: '"Hiragino Sans", "Yu Gothic", "Noto Sans JP"' },
+    serif: { zh: '"Songti SC", "Noto Serif SC", "Noto Serif CJK SC", "SimSun"', ja: '"Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP"' },
+};
+function hanStack(stack, texts) {
+    if (!texts.some(t => HAN_RE.test(t))) return stack;
+    const order = texts.some(t => /[ぁ-ヿ]/.test(t)) ? ['ja', 'zh'] : ['zh', 'ja'];   // the same letter is drawn differently in the two
+    return stack.replace(/(^|,\s*)(sans-serif|serif|system-ui)(?=\s*(,|$))/, (m, pre, gen) => {
+        const f = HAN_FONTS[gen] || HAN_FONTS['sans-serif'];
+        return `${pre}${f[order[0]]}, ${f[order[1]]}, ${gen}`;
+    });
+}
 /** A page font that was never used yet is not loaded: ask for it, then draw again. */
 function ensureCardFont(key, then) {
     if (!key?.startsWith?.('page:') || !document.fonts?.load) return;
@@ -5278,6 +5307,8 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
     const f = pageFonts();
     const pick = cardFontFamily(st.font);
     const I = { ...info, ui: pick ? `${pick}, ${f.uiFont}, sans-serif` : `${f.uiFont}, sans-serif`, read: pick ? `${pick}, ${f.readFont}, sans-serif` : `${f.readFont}, sans-serif` };
+    const seen = [I.text, I.trans, I.who, I.chapter, I.title].map(x => String(x || ''));
+    I.ui = hanStack(I.ui, seen); I.read = hanStack(I.read, seen);
     I.show = show;
     if (!show.title) I.title = '';
     (CARD_DRAW[layoutKey] || cardUnderline)(g, 1080, height, I, t, assets);
@@ -5378,6 +5409,7 @@ const cxPane = (key, cur, html) => `<div class="stbs-cx-pane ${key === cur ? 'on
 /** Size a text box to whole lines: as tall as its words (min 3 / 5 lines, max 8), never a half line at the bottom. */
 function fitTextBox(el) {
     if (!el?.isConnected || !el.offsetParent) return;
+    if (el.style.height && el.style.height !== el._fitH) { fadeTextBox(el); return; }   // pulled by hand: keep that size
     const cs = getComputedStyle(el);
     const lh = parseFloat(cs.lineHeight) || 22;
     const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
@@ -5385,7 +5417,7 @@ function fitTextBox(el) {
     const min = el.classList.contains('stbs-trans') ? 3 : 5;
     el.style.height = '0px';
     const lines = Math.max(min, Math.min(8, Math.ceil((el.scrollHeight - pad - 1) / lh)));
-    el.style.height = `${Math.round(lines * lh + pad + edge)}px`;
+    el.style.height = el._fitH = `${Math.round(lines * lh + pad + edge)}px`;
     fadeTextBox(el);
 }
 /** More words below than the box shows: fade the bottom edge instead of showing half a line. */
@@ -7373,7 +7405,8 @@ function drawSummary(canvas, S, tintIdx = 0, ratio = '4:5', A = {}) {
     const W = canvas.width = 1080, H = canvas.height = CARD_RATIOS[ratio] || 1350;
     const g = canvas.getContext('2d');
     armMasks(g);
-    const f = pageFonts(), ui = `${f.uiFont}, sans-serif`, read = `${f.readFont}, sans-serif`;
+    const seen = [JSON.stringify(S)];
+    const f = pageFonts(), ui = hanStack(`${f.uiFont}, sans-serif`, seen), read = hanStack(`${f.readFont}, sans-serif`, seen);
     const M = 92, maxW = W - M * 2;
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
     g.textBaseline = 'alphabetic';
@@ -8310,6 +8343,7 @@ function buildWandItem() {
  * or nothing (write it yourself) — and the card editor opens right away.
  */
 function openCardPicker() {
+    if (!settings().enabled) { toastr.info(`${APP_NAME} 확장이 꺼져 있어요. 확장 설정에서 켜주세요.`); return; }
     if (!hasChat()) { toastr.info('채팅을 먼저 열어 주세요. 빈 카드로 시작할게요.'); openCard({ text: '' }); return; }
     const chat = ctx().chat || [];
     const rows = [];
@@ -8375,6 +8409,7 @@ function registerCommands() {
             : null;
         const named = () => [atArg()].filter(Boolean);
         const target = (args) => {
+            if (!settings().enabled) { toastr.info(`${APP_NAME} 확장이 꺼져 있어요. 확장 설정에서 켜주세요.`); return null; }
             const len = ctx().chat?.length ?? 0;
             if (!len || !hasChat()) { toastr.info('채팅을 먼저 열어 주세요.'); return null; }
             let i = args?.at === undefined || args.at === '' ? len - 1 : Number(args.at);
@@ -8485,7 +8520,7 @@ function applyPendingTrans() {
 let lastReadInput = 0, ownScroll = false, resumeToast = null;
 function noteReadPlace() {
     // SillyTavern scrolling by itself is not reading; a flick that glides on after the finger is gone still is
-    if (!hasChat() || !ownScroll) return;
+    if (!settings().enabled || !hasChat() || !ownScroll) return;
     ownScroll = false;
     const id = ctx().getCurrentChatId?.(), m = viewMesId();
     if (!id || m == null) return;
@@ -8505,7 +8540,7 @@ function offerResume() {
     ownScroll = false;
     if (resumeToast) { toastr.clear(resumeToast); resumeToast = null; }
     const s = settings(), id = ctx().getCurrentChatId?.();
-    if (!s.resumeRead || !id || pendingJump?.chatId === id) return;
+    if (!s.enabled || !s.resumeRead || !id || pendingJump?.chatId === id) return;
     const m = s.readAt?.[id]?.m, n = ctx().chat?.length ?? 0;
     if (!Number.isInteger(m) || m >= n - 2) return;                 // you had read to the end
     setTimeout(() => {
