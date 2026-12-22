@@ -10,6 +10,8 @@ const DEFAULTS = Object.freeze({
     colors: ['#ffe066', '#8ce99a', '#74c0fc', '#f7a8c8'],
     showHighlights: true,
     hlSize: 'fit',            // v1.25.2: how tall the chat highlight is (HL_SIZES)
+    hlAlpha: 42,              // v1.26: how strong the chat highlight colour is (%)
+    colorNames: ['', '', '', ''],   // v1.26: what each highlight colour stands for ('' = the colour's own name)
     showMemoUnderline: true,
     showChapters: true,
     showRibbon: true,
@@ -33,6 +35,9 @@ const DEFAULTS = Object.freeze({
     cardCustom: null,     // v1.19 "내 색": { bg, fg, accent } — fg '' = picked from the background
     cardTab: 'design',    // v1.19 last open tab of the card editor
     cardPresets: [],      // v1.22 내 프리셋
+    cardFavs: [],         // v1.26 starred designs (shown first)
+    cardPhoto: null,      // v1.26 own picture behind the card: { url, tone, dim, blur, x, y } — url '' = none
+    cardPhotos: [],       // v1.26 pictures added so far (paths on this SillyTavern)
     searchHidden: 'all',      // search: 'all' (hidden + shown) | 'shown' | 'hidden'
     dailyLine: true,      // today's line at the top of the panel
     dailyHidden: {},      // chat id → day it was dismissed
@@ -50,7 +55,7 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.25.3';
+const VERSION = '1.26.0';
 const HL_SIZES = { slim: '얇게', fit: '글자에 맞게', full: '줄 사이까지 꽉 차게' };
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
@@ -70,6 +75,10 @@ function emptyState(title, sub = '', fox = true) {
 }
 
 const COLOR_NAMES = ['노랑', '초록', '파랑', '분홍'];
+/** v1.26 the name given to a highlight colour, or the colour's own name. */
+const ownColorName = (k) => String(settings().colorNames?.[k] ?? '').trim().slice(0, 12);
+const colorName = (k) => ownColorName(k) || COLOR_NAMES[k] || '';
+const HL_ALPHA = [15, 90];
 const COLOR_EMOJI = ['🟨', '🟩', '🟦', '🟪'];
 
 // Card designs: each is a layout (how the page is built) with a few colour sets (tints).
@@ -419,6 +428,8 @@ function applyColorVars() {
     const root = document.documentElement;
     s.colors.forEach((c, i) => root.style.setProperty(`--stbs-c${i}`, c));
     root.dataset.stbsHl = Object.hasOwn(HL_SIZES, s.hlSize) ? s.hlSize : 'fit';
+    s.hlAlpha = Math.max(HL_ALPHA[0], Math.min(HL_ALPHA[1], Math.round(Number(s.hlAlpha) || DEFAULTS.hlAlpha)));
+    root.style.setProperty('--stbs-hl-a', `${s.hlAlpha}%`);
 }
 
 // ---------------------------------------------------------------- chat data
@@ -1744,7 +1755,7 @@ function avoidOtherPopups(pop) {
 
 function colorDots(active = null, withNone = false) {
     const dots = settings().colors.map((c, k) =>
-        `<div class="stbs-dot ${active === k ? 'active' : ''}" data-color="${k}" style="background:${esc(c)}" title="${COLOR_NAMES[k]} 형광펜"></div>`).join('');
+        `<div class="stbs-dot ${active === k ? 'active' : ''}" data-color="${k}" ${ownColorName(k) ? `data-name="${esc(ownColorName(k))}"` : ''} style="background:${esc(c)}" title="${esc(colorName(k))} 형광펜"></div>`).join('');
     return dots + (withNone ? `<div class="stbs-dot stbs-dot-none ${active == null ? 'active' : ''}" data-color="none" title="형광펜 없이 (메모만)"></div>` : '');
 }
 
@@ -2244,6 +2255,7 @@ function drawCommunity(canvas, { text, trans = '', transFirst = false, who, chap
 
     g.fillStyle = t.bg[0];
     g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     const X = 44, Y = 44, CW = W - 88, CH = H - 88, IN = 56;
     g.fillStyle = t.card;
     rrect(g, X, Y, CW, CH, 34); g.fill();
@@ -3584,6 +3596,7 @@ function cardFooterRow(g, I, t, { x, y, w, whoFont, whoColor }) {
 
 function cardUnderline(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const M = 96, ui = I.ui, maxW = W - M * 2;
     const hasCover = I.show.avatar && A.thumb;
@@ -3621,6 +3634,7 @@ function cardUnderline(g, W, H, I, t, A) {
 
 function cardPage(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     // the bound edge of a book page and a little wear on the outer edge
     const sp = g.createLinearGradient(0, 0, 110, 0);
@@ -3653,6 +3667,7 @@ function cardPage(g, W, H, I, t, A) {
 
 function cardMinimal(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const F = 46;
     g.strokeStyle = t.line; g.lineWidth = 2;
@@ -3719,6 +3734,7 @@ function postStamp(g, x, y, w, h, color, withFox, seed) {
 
 function cardLetter(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     const P = { x: 64, y: 64, w: W - 128, h: H - 128 };
     g.save();
     g.shadowColor = 'rgba(0,0,0,.16)'; g.shadowBlur = 30; g.shadowOffsetY = 10;
@@ -3756,6 +3772,7 @@ function cardPolaroid(g, W, H, I, t, A) {
     const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, t.bg); bg.addColorStop(1, t.bg2);
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const r = seeded(I.seed);
     if (!t.dark) { g.fillStyle = 'rgba(80,50,20,.08)'; for (let k = 0; k < 900; k++) g.fillRect(r() * W, r() * H, 2 + r() * 3, 2 + r() * 2); }
@@ -3815,6 +3832,7 @@ function cardPolaroid(g, W, H, I, t, A) {
 
 function cardMemo(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     const r = seeded(I.seed);
     // faint desk grain
     g.fillStyle = t.darkBg ? 'rgba(255,255,255,.018)' : 'rgba(0,0,0,.018)';
@@ -3864,7 +3882,8 @@ function cardSubtitle(g, W, H, I, t, A) {
     const bar = Math.min(130, Math.round(H * 0.075));
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     const img = I.show.avatar ? (A.full || A.thumb) : null;
-    if (img) { g.save(); g.beginPath(); g.rect(0, bar, W, H - bar * 2); g.clip(); coverImage(g, img, 0, bar, W, H - bar * 2); g.restore(); }
+    if (photoBg(g, W, H)) { /* the photo is the scene */ }
+    else if (img) { g.save(); g.beginPath(); g.rect(0, bar, W, H - bar * 2); g.clip(); coverImage(g, img, 0, bar, W, H - bar * 2); g.restore(); }
     else { const rg = g.createRadialGradient(W * 0.5, H * 0.35, 40, W * 0.5, H * 0.45, H * 0.75); rg.addColorStop(0, '#3a3f4a'); rg.addColorStop(1, `rgb(${t.veil})`); g.fillStyle = rg; g.fillRect(0, bar, W, H - bar * 2); }
     const vg = g.createLinearGradient(0, bar, 0, H - bar);
     vg.addColorStop(0, `rgba(${t.veil},.15)`); vg.addColorStop(0.42, `rgba(${t.veil},.28)`); vg.addColorStop(1, `rgba(${t.veil},.92)`);
@@ -3891,9 +3910,97 @@ function cardSubtitle(g, W, H, I, t, A) {
     g.restore();
 }
 
+/**
+ * v1.26 a conversation in the text box reads like a script — "이름: 말", one speaker after another.
+ * talk.names: the people in it ({ name, me, thumb, full }); a line that starts with one of them opens a new bubble.
+ */
+function parseTalk(text, talk) {
+    const names = [...talk.names].sort((a, b) => b.name.length - a.name.length), out = [];
+    for (const line of String(text ?? '').split('\n')) {
+        const l = line.trimStart();
+        const n = names.find(x => l.startsWith(x.name) && /^\s*[:：]/.test(l.slice(x.name.length)));
+        if (n) out.push({ key: n.name, name: n.name, me: !!n.me, text: l.slice(n.name.length).replace(/^\s*[:：]\s*/, '') });
+        else if (out.length) out[out.length - 1].text += `\n${line}`;
+        else if (line.trim()) out.push({ key: '', name: '', me: false, text: line });
+    }
+    return out.map(b => ({ ...b, text: b.text.trim() })).filter(b => b.text);
+}
+const talkText = (list) => list.map(b => (b.name ? `${b.name}: ${b.text}` : b.text)).join('\n\n');
+
+/** The bubbles of a conversation: others on the left with picture and name, one's own on the right. */
+function drawTalk(g, W, I, t, A, top, bottom) {
+    const M = 48, d = 84, pad = 28, showAv = I.show.avatar && I.turns.some(b => !b.me && A.talk?.[b.key]);
+    const bx = M + (showAv ? d + 20 : 0), bubbleMax = W - bx - M - 90;
+    const font = (fs) => `${fs}px ${I.read}`;
+    const wall = t.wallInk || t.sub;
+    const measure = (fs) => {
+        const lh = fs * 1.5 * LOOK.lh, para = 0.55;
+        g.font = font(fs);
+        let y = 0;
+        const rows = I.turns.map((b, k) => {
+            const prev = I.turns[k - 1], first = !prev || prev.key !== b.key || prev.me !== b.me;
+            const head = first && !b.me && b.name && I.show.who ? 42 : 0;
+            const lines = wrapLines(g, toMarks(b.text), bubbleMax - pad * 2);
+            const st = { b: false, h: false, u: false, c: false };
+            const w = Math.max(...lines.map(l => (l ? styledWidth(g, l, { ...st }) + (advanceStyle(l, st), 0) : 0)), 36);
+            const th = lines.reduce((a, l) => a + (l === '' ? lh * para : lh), 0);
+            const gap = k ? (first ? 30 : 12) : 0;
+            const r = { ...b, first, head, y: y + gap, w: Math.min(bubbleMax, w + pad * 2), h: th + pad * 2 - (lh - fs * 1.25), laid: { lines, fs, lh, h: th, small: false } };
+            y = r.y + head + r.h;
+            return r;
+        });
+        return { rows, total: Math.max(y, showAv ? d : 0), fs, lh, para };
+    };
+    const max = Math.round(44 * LOOK.scale), min = Math.max(16, Math.round(24 * Math.min(1, LOOK.scale))), avail = bottom - top;
+    let m = measure(max), lo = min, hi = max;
+    if (m.total > avail) {
+        m = measure(min);
+        while (hi - lo > 1) { const k = (lo + hi) >> 1, x = measure(k); if (x.total <= avail) { lo = k; m = x; } else hi = k; }
+    }
+    FIT.fs = m.fs; FIT.max = max; FIT.cut = m.total > avail;
+    let rows = m.rows;
+    if (FIT.cut) {
+        // keep the messages from the top; the first one that doesn't fit is cut
+        const keep = [];
+        for (const r of rows) {
+            if (r.y + r.head + r.h <= avail) { keep.push(r); continue; }
+            const over = r.y + r.head + r.h - avail, ls = r.laid.lines;
+            let cut = 0;
+            while (ls.length && cut < over) cut += ls.pop() === '' ? m.lh * m.para : m.lh;
+            if (ls.length) { ls.push(ls.pop().replace(/.?$/, '…')); r.h -= cut; keep.push(r); }
+            break;
+        }
+        rows = keep;
+    }
+    const last = rows[rows.length - 1], y0 = top + Math.max(0, (avail - (last ? last.y + last.head + last.h : 0)) / 2);
+    const inkOn = (bg) => (!isHex(bg) || contrastHex(t.fg, bg) >= 4.5 ? t.fg : pushContrast(t.fg, bg, 4.5));
+    const accent = LOOK.accent, hl = LOOK.hl;
+    LOOK.balance = false;     // the lines are made: no quote mark hanging out of a bubble
+    for (const r of rows) {
+        let y = y0 + r.y;
+        const im = A.talk?.[r.key];
+        if (r.first && !r.me && showAv && im) { g.save(); g.beginPath(); g.arc(M + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); g.clip(); coverImage(g, im, M, y, d, d); g.restore(); }
+        if (r.head) { g.fillStyle = wall; g.font = `600 25px ${I.ui}`; g.fillText(fitText(g, r.name, bubbleMax), bx + 6, y + 25); y += r.head; }
+        const x = r.me ? W - M - r.w : bx, bg = r.me ? t.me : t.bubble;
+        g.fillStyle = bg; roundPath(g, x, y, r.w, r.h, !r.first ? 30 : r.me ? [30, 8, 30, 30] : [8, 30, 30, 30]); g.fill();
+        if (r.me && isHex(bg)) { LOOK.accent = pushContrast(accent, bg, 3); if (isHex(hl) && contrastHex(hl, bg) < 1.2) LOOK.hl = '#ffffff'; }
+        drawLaid(g, { laid: [r.laid], gaps: [0], gap: 0, para: m.para, inter: false }, { x: x + pad, y: y + pad - (m.lh - m.fs * 1.25) / 2, w: r.w - pad * 2, color: inkOn(bg), subColor: t.sub, font });
+        LOOK.accent = accent; LOOK.hl = hl;
+    }
+}
+
+/** The chapter on a small pill at the top of the messages. */
+function chatPill(g, W, I, t, y, h, M) {
+    g.font = `500 24px ${I.ui}`;
+    const s = fitText(g, I.chapter, W - M * 2 - 60), pw = g.measureText(s).width + 48;
+    g.fillStyle = t.pill; roundPath(g, (W - pw) / 2, y, pw, h, h / 2); g.fill();
+    g.fillStyle = t.wallInk || t.sub; g.fillText(s, (W - pw) / 2 + 24, y + h / 2 + 9);
+}
+
 /** Like a messenger screen: top bar, the speaker's messages, the input bar at the bottom. */
 function cardChat(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const ui = I.ui;
     g.textBaseline = 'alphabetic';
@@ -3922,6 +4029,13 @@ function cardChat(g, W, H, I, t, A) {
     const font = (fs) => `${fs}px ${I.read}`;
     const pillH = I.show.chapter && I.chapter ? 52 : 0;
     const areaTop = TB + 50, areaBottom = H - IB - 50;
+    if (I.turns?.length) {
+        let top = areaTop;
+        if (pillH) { chatPill(g, W, I, t, top, pillH, M); top += pillH + 36; }
+        drawTalk(g, W, I, t, A, top, areaBottom);
+        if (I.show.fox) foxStamp(g, W - 70, H - IB - 34, 24);
+        return;
+    }
     const nb = quoteBlocks(String(I.text || '').trim(), String(I.trans || '').trim(), I.transFirst).length;
     const avail = areaBottom - areaTop - (pillH ? pillH + 44 : 0) - pad * 2 * nb - (nb - 1) * 18 - 20;
     const m = fitQuote(g, { main: I.text, sub: I.trans, transFirst: I.transFirst, font, maxW: bubbleMax - pad * 2, avail, max: 50, min: 22, lh: 1.55, subScale: 0.86, gap: 0 });
@@ -3935,10 +4049,7 @@ function cardChat(g, W, H, I, t, A) {
     const total = (pillH ? pillH + 44 : 0) + Math.max(showAv ? d : 0, groupH);
     let y = areaTop + Math.max(0, (areaBottom - areaTop - total) / 2);
     if (pillH) {
-        g.font = `500 24px ${ui}`;
-        const s = fitText(g, I.chapter, W - M * 2 - 60), pw = g.measureText(s).width + 48;
-        g.fillStyle = t.pill; roundPath(g, (W - pw) / 2, y, pw, pillH, pillH / 2); g.fill();
-        g.fillStyle = t.sub; g.fillText(s, (W - pw) / 2 + 24, y + pillH / 2 + 9);
+        chatPill(g, W, I, t, y, pillH, M);
         y += pillH + 44;
     }
     if (showAv) { g.save(); g.beginPath(); g.arc(M + d / 2, y + d / 2, d / 2, 0, Math.PI * 2); g.clip(); coverImage(g, A.thumb, M, y, d, d); g.restore(); }
@@ -3949,7 +4060,7 @@ function cardChat(g, W, H, I, t, A) {
         roundPath(g, bx, by, s.w, s.h, k === 0 ? [8, 34, 34, 34] : 34); g.fill();
         drawLaid(g, { ...m, laid: [b], gap: 0 }, { x: bx + pad, y: by + pad - (b.lh - b.fs * 1.25) / 2, w: s.w - pad * 2, color: t.fg, subColor: t.sub, font });
         if (k === m.laid.length - 1 && I.time) {
-            g.fillStyle = t.sub; g.font = `22px ${ui}`;
+            g.fillStyle = t.wallInk || t.sub; g.font = `22px ${ui}`;
             const tw = g.measureText(I.time).width;
             if (bx + s.w + 14 + tw < W - 20) g.fillText(I.time, bx + s.w + 14, by + s.h - 6);
             else g.fillText(I.time, bx + s.w - tw, by + s.h + 34);
@@ -3961,6 +4072,7 @@ function cardChat(g, W, H, I, t, A) {
 
 function cardPoster(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const M = 100, ui = I.ui, maxW = W - M * 2;
     quoteMark(g, M, M, 120, t.mark);
@@ -3977,6 +4089,206 @@ function cardPoster(g, W, H, I, t, A) {
     if (I.show.chapter && I.chapter) { g.fillStyle = t.sub; g.font = `28px ${ui}`; g.fillText(fitText(g, I.chapter, maxW - 140), M, fy); fy -= 46; }
     if (I.show.who && I.who) { g.fillStyle = t.fg; g.font = `700 38px ${ui}`; g.fillText(fitText(g, I.who, maxW - 140), M, fy); }
     if (I.show.fox) foxStamp(g, W - M - 44, H - M - 30, 46, t.mark);
+}
+
+// ---- v1.26 · 내 사진 배경: a picture of one's own behind any design
+
+const PHOTO_DEFAULT = Object.freeze({ url: '', tone: 'dark', dim: 45, blur: 0, x: 50, y: 40 });
+const PHOTO_TONES = { dark: ['어둡게', '#14110e'], light: ['밝게', '#fffaf2'] };
+const PHOTO_MAX = 12;
+/** Only pictures kept on this SillyTavern (a shared preset can't point the card at some other address). */
+const isPhotoUrl = (u) => typeof u === 'string' && /^\/user\/images\/[^?#]+\.(jpe?g|png|webp)$/i.test(u) && !u.includes('..');
+function photoOf(p) {
+    const n = (v, d, a, z) => Math.max(a, Math.min(z, Number.isFinite(Number(v)) ? Number(v) : d));
+    const q = { ...PHOTO_DEFAULT, ...(p && typeof p === 'object' ? p : {}) };
+    return { url: isPhotoUrl(q.url) ? q.url : '', tone: PHOTO_TONES[q.tone] ? q.tone : 'dark', dim: n(q.dim, 45, 0, 90), blur: n(q.blur, 0, 0, 20), x: n(q.x, 50, 0, 100), y: n(q.y, 40, 0, 100) };
+}
+const photoImgs = new Map();     // url → the loaded picture (null: it is gone)
+async function loadPhoto(url) {
+    if (!url) return null;
+    if (!photoImgs.has(url)) photoImgs.set(url, await loadCardImage(url));
+    return photoImgs.get(url);
+}
+/**
+ * The picture made softer. Safari has no canvas filter, so: a small copy, three box blurs over its
+ * pixels (close to a Gaussian), then stretched. Kept per picture and strength.
+ */
+const softCache = new Map();
+function softPhoto(url, img, blur) {
+    if (!blur) return img;
+    const key = `${url}|${blur}`;
+    if (softCache.has(key)) return softCache.get(key);
+    const k = Math.min(1, 800 / Math.min(img.naturalWidth, img.naturalHeight)) * Math.min(1, 2 / blur);
+    const w = Math.max(8, Math.round(img.naturalWidth * k)), h = Math.max(8, Math.round(img.naturalHeight * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h);
+    const r = blur < 2 ? 2 : 4;
+    let a = d.data, b = new Uint8ClampedArray(a.length);
+    const pass = (src, dst, len, lines, step, jump) => {
+        for (let q = 0; q < lines; q++) for (let ch = 0; ch < 3; ch++) {
+            const o = q * jump + ch, at = (i) => src[o + Math.max(0, Math.min(len - 1, i)) * step];
+            let sum = 0;
+            for (let i = -r; i <= r; i++) sum += at(i);
+            for (let i = 0; i < len; i++) { dst[o + i * step] = sum / (r * 2 + 1); sum += at(i + r + 1) - at(i - r); }
+        }
+    };
+    b.fill(255);
+    for (let n = 0; n < 3; n++) { pass(a, b, w, h, 4, w * 4); pass(b, a, h, w, w * 4, 4); }
+    g.putImageData(d, 0, 0);
+    if (softCache.size > 5) softCache.delete(softCache.keys().next().value);
+    softCache.set(key, cv);
+    return cv;
+}
+/** Paint the photo (and its veil) over the whole card. False when the card has none. */
+function photoBg(g, W, H) {
+    const p = LOOK.photo;
+    if (!p) return false;
+    const im = softPhoto(p.url, p.img, p.blur), iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+    let k = Math.max(W / iw, H / ih);
+    g.save();
+    g.beginPath(); g.rect(0, 0, W, H); g.clip();
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    if (H > W * 2.6 && ih * k > Math.max(W / iw, W * 1.5 / ih) * ih) {
+        // a very tall card: the photo again and again, every other one upside down, so no seam and no huge zoom
+        k = Math.max(W / iw, W * 1.5 / ih);
+        const w = iw * k, h = ih * k, x = (W - w) * p.x / 100;
+        for (let y = 0, n = 0; y < H; y += h, n++) {
+            g.save(); g.translate(x, n % 2 ? y + h : y); if (n % 2) g.scale(1, -1);
+            g.drawImage(im, 0, 0, w, h + 1); g.restore();
+        }
+    } else g.drawImage(im, (W - iw * k) * p.x / 100, (H - ih * k) * p.y / 100, iw * k, ih * k);
+    g.globalAlpha = p.dim / 100; g.fillStyle = PHOTO_TONES[p.tone][1]; g.fillRect(0, 0, W, H);
+    g.restore();
+    return true;
+}
+/** Designs whose letters are white whatever happens: the veil stays dark there. */
+const PHOTO_DARK_ONLY = new Set(['lock', 'subtitle', 'music', 'night']);
+/** The design's colours, changed only where letters sit right on the photo. */
+function photoTint(key, t, tone) {
+    const dark = tone === 'dark', veil = PHOTO_TONES[tone][1], ink = dark ? '#ffffff' : '#1f1b17';
+    if (PHOTO_DARK_ONLY.has(key) || t.commu) return t;
+    if (key === 'chat') return { ...t, wallInk: dark ? '#f1efec' : '#3a342e', pill: dark ? 'rgba(0,0,0,.42)' : 'rgba(255,255,255,.7)' };
+    if (key === 'glass' || TEXT_SURFACE[key] === 'bg') {
+        const c = customTint(key, t, { bg: veil, fg: ink, accent: isHex(t.mark) ? pushContrast(t.mark, veil, 3) : t.hl || '#e8913f' });
+        c.sub = dark ? '#dedad5' : '#4b443d'; c.line = dark ? '#a39d96' : '#9c9288';
+        c.name = t.name; c.custom = t.custom; c.hl = t.hl;
+        if (t.mark === undefined) delete c.mark;
+        return c;
+    }
+    return { ...t, darkBg: dark, wallInk: ink, band: ink };
+}
+/** How strong the veil has to be for the letters (4.5 : 1 against the photo's brightest / darkest parts). */
+function photoDim(img, tone) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 24;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data, px = [];
+    for (let i = 0; i < d.length; i += 4) px.push(rgbHex(d[i], d[i + 1], d[i + 2]));
+    px.sort((a, b) => lumHex(a) - lumHex(b));
+    const worst = px[Math.floor(px.length * (tone === 'dark' ? 0.92 : 0.08))];
+    const ink = tone === 'dark' ? '#ffffff' : '#1f1b17';
+    let k = 20;
+    while (k < 75 && contrastHex(ink, mixHex(worst, PHOTO_TONES[tone][1], k / 100)) < 4.5) k += 5;
+    return k;
+}
+/** Take a picture file into this SillyTavern (made smaller first) and give back its address. */
+async function savePhoto(file) {
+    const url = URL.createObjectURL(file);
+    let img;
+    try {
+        img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('read')); im.src = url; });
+        const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+        const g = cv.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, cv.width, cv.height);     // see-through pictures get paper behind them
+        g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, cv.width, cv.height);
+        const image = cv.toDataURL('image/jpeg', 0.88).split(',')[1];
+        const res = await fetch('/api/images/upload', { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify({ image, format: 'jpg', ch_name: 'BookFox', filename: `card_${Date.now()}_${uid().slice(-4)}` }) });
+        if (!res.ok) throw new Error(`upload ${res.status}`);
+        const path = String((await res.json()).path || '').replace(/\\/g, '/').replace(/^\/?/, '/');
+        if (!isPhotoUrl(path)) throw new Error(`path ${path}`);
+        return path;
+    } finally { URL.revokeObjectURL(url); }
+}
+function photoPaneHtml(s) {
+    const p = photoOf(s.cardPhoto), list = photosOf(s);
+    const range = (k, name, max, unit = '%') => `<label class="stbs-photo-r"><span>${name}</span><input type="range" class="stbs-range" min="0" max="${max}" step="1" value="${p[k]}" data-photo-r="${k}" data-unit="${unit}"><b>${p[k]}${unit}</b></label>`;
+    return `<div class="stbs-cx-h stbs-between"><span>내 사진 배경</span><button type="button" class="stbs-chip" data-photo-add><i class="fa-solid fa-image"></i> 사진 고르기</button></div>
+        <input type="file" accept="image/*" data-photo-file hidden>
+        ${list.length ? `<div class="stbs-photo-list"><button type="button" class="stbs-photo-none ${p.url ? '' : 'active'}" data-photo-use="" aria-label="사진 없이"><i class="fa-solid fa-ban"></i></button>${list.map((u, k) => `<span class="stbs-photo-it"><button type="button" class="${u === p.url ? 'active' : ''}" data-photo-use="${esc(u)}" aria-label="사진 ${k + 1}"><img src="${esc(u)}" alt="" loading="lazy"></button><button type="button" class="stbs-photo-del" data-photo-del="${esc(u)}" aria-label="사진 ${k + 1} 지우기" title="지우기"><i class="fa-solid fa-xmark"></i></button></span>`).join('')}</div>` : ''}
+        ${p.url ? `<div class="stbs-seg stbs-seg-fill" data-photo-tone>${Object.entries(PHOTO_TONES).map(([k, v]) => `<button type="button" data-v="${k}" class="${p.tone === k ? 'active' : ''}">${v[0]}</button>`).join('')}</div>
+        ${range('dim', '덮는 정도', 90)}${range('blur', '흐리게', 20, '')}${range('x', '좌우 위치', 100)}${range('y', '위아래 위치', 100)}
+        <div class="stbs-hint">사진을 고르면 글자가 잘 읽힐 만큼 자동으로 덮어요. 종이가 있는 디자인은 종이 뒤에 사진이 깔려요.</div>`
+        : '<div class="stbs-hint">사진은 이 실리태번 안에만 저장돼요.</div>'}`;
+}
+function photosOf(s) { return s.cardPhotos = (Array.isArray(s.cardPhotos) ? s.cardPhotos : []).filter(isPhotoUrl).slice(0, PHOTO_MAX); }
+function bindPhoto(body, s, redraw) {
+    const sec = body.querySelector('[data-photo]');
+    if (!sec) return;
+    const paint = () => { sec.innerHTML = photoPaneHtml(s); };
+    const set = (part) => { s.cardPhoto = { ...photoOf(s.cardPhoto), ...part }; saveSettings(); };
+    const use = async (url) => {
+        const img = await loadPhoto(url);
+        if (url && !img) { photoImgs.delete(url); cardImages.delete(url); toastr.warning('사진을 찾을 수 없어요. 지우고 다시 골라 주세요.'); return; }
+        const tone = photoOf(s.cardPhoto).tone;
+        set(url ? { url, x: 50, y: 40, dim: photoDim(img, tone) } : { url: '' });
+        if (!sec.isConnected) return;
+        paint(); redraw();
+    };
+    sec.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-photo-add]')) {
+            if (photosOf(s).length >= PHOTO_MAX) { toastr.info(`사진은 ${PHOTO_MAX}장까지예요. 안 쓰는 걸 지워 주세요.`); return; }
+            sec.querySelector('[data-photo-file]').click(); return;
+        }
+        const del = e.target.closest('[data-photo-del]');
+        if (del) {
+            // first tap asks, second tap deletes
+            if (!del.classList.contains('sure')) {
+                sec.querySelectorAll('.sure').forEach(x => x.classList.remove('sure'));
+                del.classList.add('sure'); toastr.info('한 번 더 누르면 사진을 지워요. 되돌릴 수 없어요.'); return;
+            }
+            const url = del.dataset.photoDel;
+            s.cardPhotos = photosOf(s).filter(u => u !== url);
+            if (photoOf(s.cardPhoto).url === url) set({ url: '' });
+            photoImgs.delete(url); cardImages.delete(url);
+            saveSettings(); paint(); redraw();
+            fetch('/api/images/delete', { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify({ path: url }) }).catch(err => console.warn('[BookFox] photo delete', err));
+            return;
+        }
+        const u = e.target.closest('[data-photo-use]');
+        if (u) { use(u.dataset.photoUse); return; }
+        const tn = e.target.closest('[data-photo-tone] [data-v]');
+        if (tn) { const img = await loadPhoto(photoOf(s.cardPhoto).url); set({ tone: tn.dataset.v, ...(img ? { dim: photoDim(img, tn.dataset.v) } : {}) }); paint(); redraw(); }
+    });
+    sec.addEventListener('input', (e) => {
+        const k = e.target.dataset?.photoR;
+        if (!k) return;
+        e.stopPropagation();
+        set({ [k]: Number(e.target.value) });
+        e.target.parentElement.querySelector('b').textContent = e.target.value + e.target.dataset.unit;
+        redraw(true);
+    });
+    sec.addEventListener('change', async (e) => {
+        if (!e.target.matches('[data-photo-file]')) return;
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        const busy = toastr.info('사진을 넣는 중이에요…', '', { timeOut: 0, extendedTimeOut: 0 });
+        try {
+            const url = await savePhoto(file);
+            s.cardPhotos = [url, ...photosOf(s)]; saveSettings();
+            await use(url);
+        } catch (err) {
+            console.warn('[BookFox] photo', err);
+            toastr.error(err?.message === 'read' ? '열 수 없는 사진이에요. JPG나 PNG로 골라 주세요.' : '사진을 저장하지 못했어요. 실리태번 연결을 확인해 주세요.');
+        } finally { toastr.clear(busy); }
+    });
+    // the picture of last time: draw again once it is here
+    const cur = photoOf(s.cardPhoto).url;
+    if (cur && !photoImgs.get(cur)) loadPhoto(cur).then(img => { if (img && sec.isConnected) redraw(); });
 }
 
 // ---- v1.19 · the look of a card: font, size, line gap, alignment, highlight style, background pattern, own colours
@@ -4011,7 +4323,7 @@ function accentOf(t) {
     }
     return c;
 }
-function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, ghost: false, accent: '', rnd: seeded(5) }); }
+function resetLook() { Object.assign(LOOK, { scale: 1, lh: 1, align: 'auto', mark: 'none', tex: 'none', hl: '#ffe066', fg: '#222', dark: false, inter: false, balance: false, ghost: false, accent: '', photo: null, rnd: seeded(5) }); }
 
 function cardStyleOf(s) {
     const st = { ...CARD_STYLE_DEFAULT, ...(s.cardStyle && typeof s.cardStyle === 'object' ? s.cardStyle : {}) };
@@ -4265,6 +4577,7 @@ function cardDate(I) { const d = new Date(I.date || Date.now()); return isNaN(d)
 
 function cardMagazine(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H);
     const M = 92, ui = I.ui, maxW = W - M * 2;
     g.textBaseline = 'alphabetic';
@@ -4304,6 +4617,7 @@ function cardMagazine(g, W, H, I, t, A) {
 function cardCover(g, W, H, I, t, A) {
     const bandT = Math.round(Math.max(250, Math.min(340, H * 0.24))), bandB = Math.round(Math.max(170, Math.min(230, H * 0.16)));
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     g.fillStyle = t.paper; g.fillRect(0, bandT, W, H - bandT - bandB);
     bgTex(g, 0, bandT, W, H - bandT - bandB, false);
     g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(0, bandT, W, 3); g.fillRect(0, H - bandB - 3, W, 3);
@@ -4341,6 +4655,7 @@ function cardCover(g, W, H, I, t, A) {
 
 function cardDiary(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, t.dark || lumHex(t.bg) < 0.3);
     const P = { x: 72, y: 96, w: W - 144, h: H - 160 };
     g.save();
@@ -4405,6 +4720,7 @@ function cardTicket(g, W, H, I, t, A) {
     const gl = g.createRadialGradient(W * 0.3, H * 0.15, 20, W * 0.3, H * 0.15, Math.max(W, H));
     gl.addColorStop(0, 'rgba(255,255,255,.16)'); gl.addColorStop(1, 'rgba(0,0,0,.18)');
     g.fillStyle = gl; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     const P = { x: 100, y: 110, w: W - 200, h: H - 220 };
     const stubH = Math.round(Math.max(230, Math.min(290, H * 0.2))), ny = P.y + P.h - stubH;
     g.save();
@@ -4451,6 +4767,7 @@ function cardTicket(g, W, H, I, t, A) {
 
 function cardReceipt(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const PW = 780, px = (W - PW) / 2, py = 80, ph = H - 160;
     const tooth = 26, depth = 13;
@@ -4526,6 +4843,7 @@ function cardGlass(g, W, H, I, t, A) {
         rg.addColorStop(0, rgba(cs[k % cs.length], 1)); rg.addColorStop(1, rgba(cs[k % cs.length], 0));
         g.fillStyle = rg; g.fillRect(0, 0, W, H);
     });
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.dark);
     const ui = I.ui, PX = 86, PW = W - PX * 2, IN = 70, maxW = PW - IN * 2;
     const av = I.show.avatar && A.thumb;
@@ -4562,8 +4880,8 @@ function cardGlass(g, W, H, I, t, A) {
 
 function cardLock(g, W, H, I, t, A) {
     const img = I.show.avatar ? (A.full || A.thumb) : null;
-    if (img) {
-        coverImage(g, img, 0, 0, W, H);
+    if (img || LOOK.photo) {
+        if (!photoBg(g, W, H)) coverImage(g, img, 0, 0, W, H);
         const ov = g.createLinearGradient(0, 0, 0, H);
         ov.addColorStop(0, 'rgba(0,0,0,.28)'); ov.addColorStop(0.5, 'rgba(0,0,0,.12)'); ov.addColorStop(1, 'rgba(0,0,0,.45)');
         g.fillStyle = ov; g.fillRect(0, 0, W, H);
@@ -4630,6 +4948,7 @@ function cardLock(g, W, H, I, t, A) {
 
 function cardManuscript(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const PX = 64, PY = 70, PW = W - PX * 2, PH = H - PY * 2;
     g.save(); g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 30; g.shadowOffsetY = 10;
@@ -4754,6 +5073,7 @@ function cardTypewriter(g, W, H, I, t, A) {
     const desk = g.createLinearGradient(0, 0, W, H);
     desk.addColorStop(0, t.bg); desk.addColorStop(1, shadeHex(t.bg, -0.25));
     g.fillStyle = desk; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const r = seeded(I.seed + 3);
     const PX = 96, PY = 92, PW = W - PX * 2, PH = H - PY * 2;
@@ -4811,7 +5131,8 @@ function cardMusic(g, W, H, I, t, A) {
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
     // the album art, blurred into the background (drawn tiny, then stretched: a blur that works everywhere)
     const art = I.show.avatar && A.thumb;
-    if (art) {
+    if (photoBg(g, W, H)) { /* own photo instead of the blurred art */ }
+    else if (art) {
         const tiny = document.createElement('canvas'); tiny.width = 10; tiny.height = 14;
         const tg = tiny.getContext('2d'); coverImage(tg, A.thumb, 0, 0, 10, 14);
         g.save(); g.globalAlpha = 0.55; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(tiny, -60, -60, W + 120, H + 120); g.restore();
@@ -4871,6 +5192,7 @@ function cardNight(g, W, H, I, t, A) {
     const sky = g.createLinearGradient(0, 0, 0, H);
     cs.forEach((c, k) => sky.addColorStop(k / (cs.length - 1), c));
     g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     const r = seeded(I.seed + 9);
     // a faint band of the milky way, then stars of many sizes
     g.save(); g.translate(W / 2, H * 0.4); g.rotate(-0.5);
@@ -4936,6 +5258,7 @@ function cardSns(g, W, H, I, t, A) {
         rg.addColorStop(0, rgba(c, t.dark ? 0.22 : 0.16)); rg.addColorStop(1, rgba(c, 0));
         g.fillStyle = rg; g.fillRect(0, 0, W, H);
     }
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.dark);
     const r = seeded(I.seed + 13);
     const ui = I.ui, PX = 64, PW = W - PX * 2, IN = 60, maxW = PW - IN * 2;
@@ -5021,6 +5344,7 @@ function ornament(g, cx, cy, s, color) { g.save(); g.fillStyle = color; sparkle(
 /** 아치: a paper arch window on a coloured wall — calm, centred, lots of air. */
 function cardArch(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const ui = I.ui, AX = 116, AW = W - AX * 2, R = AW / 2;
     const foot = 150, AY = Math.max(96, Math.round(H * 0.075)), AH = H - AY - foot;
@@ -5055,6 +5379,7 @@ function cardArch(g, W, H, I, t, A) {
 /** 시집: a poetry book page — a narrow measure, a wide left margin, a single ornament. */
 function cardPoem(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.dark);
     const ui = I.ui;
     // golden-section margins: inner 1/φ² of the width, the text measure about 62 % of the page
@@ -5082,6 +5407,7 @@ function cardPoem(g, W, H, I, t, A) {
 /** 필름: one printed frame of a film strip — sprocket holes, frame numbers, a matte print inside. */
 function cardFilm(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     // the film base: a faint vertical grain
     const r = seeded(I.seed + 5);
     g.fillStyle = 'rgba(255,255,255,.025)';
@@ -5126,6 +5452,7 @@ function cardFilm(g, W, H, I, t, A) {
 /** 도서 대출 카드: the card from a library book pocket — ruled rows, a date column, an ink stamp. */
 function cardLibcard(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const P = { x: 80, y: Math.max(80, Math.round(H * 0.06)) }; P.w = W - 160; P.h = H - P.y * 2;
     g.save(); g.translate(W / 2, H / 2); g.rotate(-0.008); g.translate(-W / 2, -H / 2);
@@ -5181,6 +5508,7 @@ function cardLibcard(g, W, H, I, t, A) {
 /** 그리드: Swiss-style — a bold colour block, a big quote mark, everything on a strict grid. */
 function cardSwiss(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.dark);
     const ui = I.ui, M = 96, col = (W - M * 2) / 12;
     // the colour block: a tall bar on the first column and a disc that bleeds off the corner
@@ -5208,6 +5536,7 @@ function cardSwiss(g, W, H, I, t, A) {
 /** 엽서: a postcard — the message on the left, the address side with stamp and postmark on the right. */
 function cardPostcard(g, W, H, I, t, A) {
     g.fillStyle = t.bg; g.fillRect(0, 0, W, H);
+    photoBg(g, W, H);
     bgTex(g, 0, 0, W, H, !!t.darkBg);
     const P = { x: 70, y: Math.max(70, Math.round(H * 0.05)) }; P.w = W - 140; P.h = H - P.y * 2;
     g.save(); g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 28; g.shadowOffsetY = 10; g.fillStyle = t.paper; g.fillRect(P.x, P.y, P.w, P.h); g.restore();
@@ -5275,7 +5604,12 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
     let t = tintOf(layoutKey, tintIdx, info.custom);
     if (st0(info).tune !== 'off') t = readableTint(layoutKey, t);
     FIT.fs = 0; FIT.cut = false; FIT.max = 0;
+    const ph = photoOf(info.photo), phImg = ph.url ? photoImgs.get(ph.url) : null;
+    if (PHOTO_DARK_ONLY.has(layoutKey)) ph.tone = 'dark';
+    if (phImg) t = photoTint(layoutKey, t, ph.tone);
     const st = { ...CARD_STYLE_DEFAULT, ...(info.style || {}) };
+    // v1.26 a conversation: split by speaker before names are swapped, so nobody loses their side
+    const turns = info.talk && layoutKey === 'chat' ? parseTalk(info.text, info.talk).map(b => ({ ...b, name: swapText(b.name), text: swapText(b.text) })) : [];
     info = swapInfo(info);   // v1.24 이름·단어 바꾸기 (the editor keeps the original words)
     resetLook();
     Object.assign(LOOK, {
@@ -5289,6 +5623,7 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
         fg: t.fg || '#222',
         dark: !!t.dark,
         inter: info.transMode === 'inter',
+        photo: phImg ? { ...ph, img: phImg } : null,
         accent: accentOf(t),
         rnd: seeded((Number(info.seed) || 7) + 11),
     });
@@ -5310,6 +5645,7 @@ function drawCardAt(canvas, info, layoutKey, tintIdx, height, assets = {}, scale
     const seen = [I.text, I.trans, I.who, I.chapter, I.title].map(x => String(x || ''));
     I.ui = hanStack(I.ui, seen); I.read = hanStack(I.read, seen);
     I.show = show;
+    I.turns = turns;
     if (!show.title) I.title = '';
     (CARD_DRAW[layoutKey] || cardUnderline)(g, 1080, height, I, t, assets);
     if (info.series) drawSeriesMark(g, 1080, height, layoutKey, t, info.series.k, info.series.n);
@@ -5489,11 +5825,33 @@ function thumbPainter(body, prepare) {
     return { now: run, soon: () => { dirty = true; later(); } };
 }
 
+/** v1.26 the designs with the starred ones first (in the order they were starred). */
+function favsOf(s) { return (Array.isArray(s.cardFavs) ? s.cardFavs : []).filter(k => CARD_LAYOUTS[k]); }
+function favFirst(s, layouts) {
+    const favs = favsOf(s);
+    return [...favs.map(k => layouts.find(l => l[0] === k)).filter(Boolean), ...layouts.filter(l => !favs.includes(l[0]))];
+}
+function bindFavs(body, s, layouts) {
+    const grid = body.querySelector('.stbs-cx-lays');
+    grid?.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-fav]');
+        if (!b) return;
+        e.stopPropagation();
+        const k = b.dataset.fav, favs = favsOf(s), on = !favs.includes(k);
+        s.cardFavs = on ? [...favs, k] : favs.filter(x => x !== k);
+        saveSettings();
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+        b.querySelector('i').className = `fa-${on ? 'solid' : 'regular'} fa-star`;
+        // move the tiles, the drawn previews stay in them
+        for (const [key] of favFirst(s, layouts)) grid.append(grid.querySelector(`[data-fav="${key}"]`).parentElement);
+    });
+}
 /** Design tiles, colour chips (+ "내 색") and size: the first tab of both card editors. */
 function designPaneHtml(s, layout, layouts, ratioId = '') {
     const c = cardCustomOf(s);
     return `<section class="stbs-cx-sec">
-            <div class="stbs-cx-lays">${layouts.map(([k, L]) => `<button type="button" class="stbs-cx-lay ${k === layout ? 'active' : ''}" data-layout="${k}" title="${L.name}"><canvas class="stbs-cx-thumb" data-thumb="${k}" width="216" height="270"></canvas><span>${L.name}</span></button>`).join('')}</div>
+            <div class="stbs-cx-lays">${favFirst(s, layouts).map(([k, L]) => { const fav = favsOf(s).includes(k); return `<div class="stbs-cx-layw"><button type="button" class="stbs-cx-lay ${k === layout ? 'active' : ''}" data-layout="${k}" title="${L.name}"><canvas class="stbs-cx-thumb" data-thumb="${k}" width="216" height="270"></canvas><span>${L.name}</span></button><button type="button" class="stbs-cx-star ${fav ? 'on' : ''}" data-fav="${k}" aria-pressed="${fav}" aria-label="${L.name} 맨 앞에 두기" title="별표하면 맨 앞에 보여요"><i class="fa-${fav ? 'solid' : 'regular'} fa-star"></i></button></div>`; }).join('')}</div>
+            <div class="stbs-hint">별표를 누르면 그 디자인이 맨 앞에 와요.</div>
         </section>
         <section class="stbs-cx-sec">
             <div class="stbs-cx-h">색</div>
@@ -5508,7 +5866,8 @@ function designPaneHtml(s, layout, layouts, ratioId = '') {
         <section class="stbs-cx-sec">
             <div class="stbs-cx-h">크기</div>
             <div class="stbs-seg stbs-seg-wrap stbs-seg-fill" ${ratioId ? `id="${ratioId}"` : ''}>${CARD_RATIO_KEYS.map(r => `<button type="button" data-ratio="${r}" class="${r === s.cardRatio ? 'active' : ''}">${RATIO_NAMES[r]}</button>`).join('')}</div>
-        </section>`;
+        </section>
+        <section class="stbs-cx-sec stbs-photo" data-photo>${photoPaneHtml(s)}</section>`;
 }
 function tintChipsHtml(layout, cur) {
     const chips = CARD_LAYOUTS[layout].tints.map((t, k) => {
@@ -5616,7 +5975,7 @@ function snapshotPreset(s, layout, name) {
     return {
         id: uid(), name: String(name || '').trim().slice(0, 20) || `프리셋 ${presetsOf(s).length + 1}`,
         layout, tint: s.cardTints[layout] ?? 0, ratio: s.cardRatio,
-        style: { ...cardStyleOf(s) }, custom: { ...cardCustomOf(s) }, show: { ...s.cardShow },
+        style: { ...cardStyleOf(s) }, custom: { ...cardCustomOf(s) }, show: { ...s.cardShow }, photo: photoOf(s.cardPhoto),
         tape: s.cardMaskTape || 0, tapeColor: isHex(s.cardMaskColor) ? s.cardMaskColor : '', transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', transFirst: !!s.cardTransFirst,
     };
 }
@@ -5626,6 +5985,7 @@ function applyPreset(s, p) {
     if (CARD_RATIO_KEYS.includes(p.ratio)) s.cardRatio = p.ratio;
     if (p.style) s.cardStyle = { ...CARD_STYLE_DEFAULT, ...p.style };
     if (p.custom) s.cardCustom = { ...p.custom };
+    s.cardPhoto = photoOf(p.photo);
     if (p.show) s.cardShow = { ...s.cardShow, ...p.show };
     if (Number.isInteger(p.tape) && MASK_TAPES[p.tape]) s.cardMaskTape = p.tape;
     if ('tapeColor' in p) s.cardMaskColor = isHex(p.tapeColor) ? p.tapeColor : '';
@@ -5640,7 +6000,7 @@ const RATIO_NAMES = { '4:5': '4:5 피드', '1:1': '1:1 정사각', '9:16': '9:16
 const CARD_RATIO_KEYS = [...Object.keys(CARD_RATIOS), 'auto'];
 
 /** v1.25 · the card settings one undo step remembers (everything that changes how the card looks). */
-const CARD_HIST_SKIP = new Set(['cardTab', 'cardPresets', 'cardMini']);
+const CARD_HIST_SKIP = new Set(['cardTab', 'cardPresets', 'cardMini', 'cardFavs', 'cardPhotos']);
 function cardSettingsSnap(s) {
     const out = {};
     for (const k of Object.keys(s)) if (k.startsWith('card') && !CARD_HIST_SKIP.has(k)) out[k] = structuredClone(s[k]);
@@ -5655,7 +6015,7 @@ function canShareFiles() {
     return shareFilesOk;
 }
 
-function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _hist = null, _restored = false }) {
+function openCard({ text, trans = '', mesId, who, note = null, chapter = null, talk = null, _hist = null, _restored = false }) {
     const s = settings();
     if (note) { mesId = note.mesId; text = text || noteText(note); trans = trans || note.trans || ''; }
     const m = msg(mesId);
@@ -5671,7 +6031,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
         const shown = plainKeep(m.extra.display_text), src = plainKeep(m.mes);
         const probe = oneParagraph(text).slice(0, 12);
         alt = probe && oneParagraph(shown).includes(probe) ? src : shown;
-        if (alt === text) alt = '';
+        if (alt === text || talk) alt = '';
     }
     let layout = cardLayoutOf(s);
     const c = ctx();
@@ -5684,8 +6044,8 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     };
     const chapter0 = chapter ?? (mesId != null && sortedChapters().length ? chapterLabel(chapterOf(mesId)) : '');
     const who0 = who ?? speaker(mesId);
-    const urls = avatarUrls(mesId);
-    const assets = {};
+    const urls = talk ? { thumb: (talk.names.find(n => !n.me && n.thumb) || talk.names[0])?.thumb || '', full: talk.names.find(n => !n.me && n.full)?.full || '' } : avatarUrls(mesId);
+    const assets = { talk: {} };
     cardStyleOf(s); cardCustomOf(s);
     const tab0 = ['design', 'text', 'look', 'show', 'mask'].includes(s.cardTab) ? s.cardTab : 'design';
     const body = openModal('명대사 카드', `
@@ -5711,9 +6071,10 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
                         <button type="button" data-fmt="u" title="밑줄"><i class="stbs-fmt-u">가</i><span>밑줄</span></button>
                         <button type="button" data-fmt="x" title="고른 부분의 꾸밈 지우기 (안 고르면 전부)"><i class="fa-solid fa-eraser"></i><span>지우기</span></button>
                     </div>
+                    ${talk ? '<div class="stbs-hint"><b>이름: 말</b> 처럼 적으면 그 사람의 말풍선이 돼요. 줄을 지우거나 고쳐도 돼요.</div>' : ''}
                     <div class="stbs-hint">글자를 드래그해 고른 뒤 누르면 그 부분만 꾸며져요(번역 칸도 돼요). 칸에는 **굵게** · [[색]] · ==형광펜== · __밑줄__ 로 보여요. 빈 줄을 넣으면 문단이 나뉘어요.</div>
                 </section>
-                <details class="stbs-cx-sec stbs-cx-fold" ${trans ? 'open' : ''}>
+                <details class="stbs-cx-sec stbs-cx-fold" ${talk ? 'style="display:none"' : ''} ${trans ? 'open' : ''}>
                     <summary class="stbs-cx-h">번역 함께 넣기 <span class="stbs-dim">선택</span></summary>
                     <div class="stbs-cx-row"><span class="stbs-cx-k">순서</span><div class="stbs-seg stbs-seg-sm">
                         <button type="button" data-order="orig" class="${s.cardTransFirst ? '' : 'active'}">원문이 위</button>
@@ -5785,6 +6146,8 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
         show: s.cardShow,
         style: s.cardStyle,
         custom: s.cardCustom,
+        photo: s.cardPhoto,
+        talk,
         seed,
         commu: { seed, title: cTitle.value.trim(), comments: cCm.value.split('\n') },
     });
@@ -5916,7 +6279,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     const typeSoon = () => { drawPending = true; typeLater(); };
     body.addEventListener('input', (e) => { (e.target.matches?.('textarea, input:not([type]), input[type="text"]') ? typeSoon : redrawSoon)(); thumbsSoon(); if (e.target === tr) saveTrans(); if (e.target === tr || e.target === ta) transCountSoon(); });
     // reopen the editor with the same words after a preset changed everything at once
-    const reopen = () => { commit(); openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, chapter: chIn.value, note, _hist: hist }); };
+    const reopen = () => { commit(); openCard({ text: ta.value, trans: tr.value, mesId, who: whoIn.value, chapter: chIn.value, note, talk, _hist: hist }); };
     body.addEventListener('click', (e) => {
         const pdel = e.target.closest('[data-preset-del]');
         if (pdel) { e.stopPropagation(); s.cardPresets = presetsOf(s).filter(p => p.id !== pdel.dataset.presetDel); saveSettings(); pdel.closest('.stbs-preset')?.remove(); toastr.info('프리셋을 지웠어요.'); return; }
@@ -5970,7 +6333,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
         const br = e.target.closest('[data-break]');
         if (br) {
             const mode = br.dataset.break;
-            ta.value = mode === 'keep' ? original : reflowText(ta.value, mode);
+            ta.value = mode === 'keep' ? original : talk ? talkText(parseTalk(ta.value, talk).map(b => ({ ...b, text: reflowText(b.text, mode) }))) : reflowText(ta.value, mode);
             body.querySelectorAll('[data-break]').forEach(x => x.classList.toggle('active', x === br));
             transCount(); redraw(); thumbsSoon();
             return;
@@ -6027,6 +6390,15 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
                 parts = splitPairsForCards(inf.text, inf.trans, fitsBoth);
             } else parts = splitForCards(inf.text, fitsOne).map(t => ({ text: t, trans: '' }));
         } finally { toastr.clear(busy); }
+        if (talk) {
+            // a message cut in two keeps its speaker on the next card
+            let last = '';
+            for (const p of parts) {
+                const bs = parseTalk(p.text, talk);
+                if (bs.length && !bs[0].name && last) p.text = `${last}: ${p.text}`;
+                last = bs.filter(b => b.name).pop()?.name || last;
+            }
+        }
         const stem = `명대사_${fmtDate(Date.now())}_${uid().slice(-4)}`;
         let failed = 0;
         for (let k = 0; k < parts.length; k++) {
@@ -6050,6 +6422,8 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
     if (!ta.value.trim()) { bindTab('text'); setTimeout(() => ta.focus({ preventScroll: true }), 120); }
     customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
     bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
+    bindPhoto(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); commitSoon(); });
+    bindFavs(body, s, Object.entries(CARD_LAYOUTS));
     fillCommu();
     renderTints();
     transCount();
@@ -6058,6 +6432,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
         loadFoxImage(),
         loadCardImage(urls.thumb).then(im => { assets.thumb = im; }),
         loadCardImage(urls.full).then(im => { assets.full = im; }),
+        ...(talk?.names || []).map(n => loadCardImage(n.thumb).then(im => { assets.talk[n.name] = im; })),
         document.fonts?.ready?.catch?.(() => { }),
     ]).then(() => { if (canvas.isConnected) { clearTextCaches(); redraw(); drawThumbs(); } });
     setTimeout(drawThumbs, 60);
@@ -6089,7 +6464,7 @@ function openCard({ text, trans = '', mesId, who, note = null, chapter = null, _
         Object.assign(s, structuredClone(state.card));
         saveSettings();
         hist.cur = state; hist.curJ = JSON.stringify(state);
-        openCard({ text: state.text, trans: state.trans, mesId, who: state.who, chapter: state.chapter, note, _hist: hist, _restored: true });
+        openCard({ text: state.text, trans: state.trans, mesId, who: state.who, chapter: state.chapter, note, talk, _hist: hist, _restored: true });
     };
     const step = (back) => {
         commit();   // a change still waiting to be counted is a step of its own
@@ -6742,7 +7117,7 @@ function noteCard(n, { inScrap = null } = {}) {
         ${quote}
         ${n.memo ? `<div class="stbs-note-memo">${memoHtml(n.memo)}</div>` : ''}
         <div class="stbs-note-foot">
-            <div class="stbs-meta">${esc(speaker(n.mesId))} · #${n.mesId} · ${fmtDate(n.updated)} ${stale}${!inScrap && inBooks.length ? ` <span class="stbs-badge">${esc(inBooks[0].emoji || '📒')} ${inBooks.length > 1 ? inBooks.length : esc(clip(inBooks[0].name, 8))}</span>` : ''}</div>
+            <div class="stbs-meta">${n.color != null && ownColorName(n.color) ? `<b class="stbs-color-name">${esc(ownColorName(n.color))}</b> · ` : ''}${esc(speaker(n.mesId))} · #${n.mesId} · ${fmtDate(n.updated)} ${stale}${!inScrap && inBooks.length ? ` <span class="stbs-badge">${esc(inBooks[0].emoji || '📒')} ${inBooks.length > 1 ? inBooks.length : esc(clip(inBooks[0].name, 8))}</span>` : ''}</div>
             ${sel ? '' : `<div class="stbs-actions">
                 <div class="stbs-icon-btn fa-solid fa-pen" data-act="note-edit" data-id="${n.id}" title="메모 쓰기/수정"></div>
                 <div class="stbs-icon-btn fa-solid fa-quote-left" data-act="note-card" data-id="${n.id}" title="명대사 카드"></div>
@@ -6810,7 +7185,7 @@ function renderNotes() {
     html += `
         <div class="stbs-row stbs-wrap">
             ${chip('all', `전체 ${counts.all}`)}
-            ${s.colors.map((c, k) => counts[k] ? chip(k, `<span class="stbs-swatch" style="background:${esc(c)}"></span>${counts[k]}`) : '').join('')}
+            ${s.colors.map((c, k) => counts[k] ? chip(k, `<span class="stbs-swatch" style="background:${esc(c)}"></span>${ownColorName(k) ? `${esc(ownColorName(k))} ` : ''}${counts[k]}`) : '').join('')}
             ${counts.none ? chip('none', `메모만 ${counts.none}`) : ''}
             ${counts.memo ? chip('memo', `메모 있는 것 ${counts.memo}`) : ''}
             <div class="stbs-chip stbs-sort" data-act="note-sort"><i class="fa-solid fa-arrow-down-wide-short"></i> ${ui.noteSort === 'story' ? '이야기 순' : '최근 순'}</div>
@@ -7273,7 +7648,7 @@ function openCardSeries(notes, name = '') {
         </div>`, { wide: 'x' });
     const canvas = body.querySelector('#stbs-card-canvas');
     const tint = (k) => s.cardTints[k] ?? 0;
-    const infoAt = (k) => ({ ...items[k].info, transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', show: s.cardShow, style: s.cardStyle, custom: s.cardCustom, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
+    const infoAt = (k) => ({ ...items[k].info, transMode: s.cardTransMode === 'inter' ? 'inter' : 'block', show: s.cardShow, style: s.cardStyle, custom: s.cardCustom, photo: s.cardPhoto, series: s.cardShow.count !== false ? { k: k + 1, n: items.length } : null });
     const draw = (cv, k, lay = layout, ratio = s.cardRatio) => drawCard(cv, infoAt(k), lay, tint(lay), ratio, items[k].assets);
     const redraw = () => {
         draw(canvas, cur);
@@ -7366,6 +7741,8 @@ function openCardSeries(notes, name = '') {
     const redrawSoon = debounce(redraw, 100);
     customBox = bindCustomColors(body, s, () => layout, () => { redrawSoon(); thumbsSoon(); });
     bindLookPane(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
+    bindPhoto(body, s, (fast) => { if (fast) redrawSoon(); else redraw(); thumbsSoon(); });
+    bindFavs(body, s, layouts);
     renderTints();
     redraw();
     Promise.all([loadFoxImage(), document.fonts?.ready?.catch?.(() => { }), ...items.map(it => cardAssets(it.n.mesId).then(a => { it.assets = a; }))])
@@ -8044,7 +8421,7 @@ function buildMarkdown() {
         const q = n.start != null ? noteText(n) : `(메시지 전체) ${clip(plain(msg(n.mesId)?.mes), 200)}`;
         for (const l of q.split('\n')) lines.push(`> ${l}`);
         if (n.trans) { lines.push('>'); for (const l of stripMarks(n.trans).split('\n')) lines.push(l.trim() ? `> *${l.trim()}*` : '>'); }
-        const tag = n.color != null ? `${COLOR_EMOJI[n.color]} ${COLOR_NAMES[n.color]}` : '📝 메모';
+        const tag = n.color != null ? `${COLOR_EMOJI[n.color]} ${colorName(n.color)}` : '📝 메모';
         lines.push('>', `> — ${speaker(n.mesId)} · #${n.mesId} · ${fmtDate(n.updated)} · ${tag}`, '');
         if (n.memo) { lines.push(...n.memo.split('\n').map(l => `📝 ${l}`), ''); }
         lines.push('---', '');
@@ -8150,7 +8527,7 @@ function openExport() {
 }
 
 /** v1.25 · 카드 꾸밈을 파일로: every card setting (all characters), so it moves to another device in one go. */
-const CARD_LOOK_SKIP = new Set(['cardTab', 'cardMini', 'cardMaskTapeV', 'cardMasksMoved', 'cardMasks', 'cardTheme']);   // screen state and one-time move marks stay on each device
+const CARD_LOOK_SKIP = new Set(['cardPhoto', 'cardPhotos', 'cardTab', 'cardMini', 'cardMaskTapeV', 'cardMasksMoved', 'cardMasks', 'cardTheme']);   // screen state and one-time move marks stay on each device
 const CARD_LOOK_MERGE = new Set(['cardPresets', 'cardSwapsBy', 'cardMasksBy', 'cardMaskStyleBy']);
 function cardLookExport() {
     const s = settings(), out = {};
@@ -8262,6 +8639,13 @@ function buildSettingsUI() {
                     ${s.colors.map((c, k) => `<input type="color" data-color-set="${k}" value="${esc(c)}" title="${COLOR_NAMES[k]}">`).join('')}
                     <div class="menu_button stbs-mini" id="stbs-color-reset" title="기본 색으로">↺</div>
                 </div>
+                <div class="stbs-set-row stbs-color-names" title="정해 두면 독서노트에서 이름으로 골라 볼 수 있어요">
+                    ${s.colors.map((c, k) => `<label><i style="background:${esc(c)}"></i><input type="text" class="text_pole" data-color-name="${k}" maxlength="12" placeholder="${COLOR_NAMES[k]} 이름" value="${esc(ownColorName(k))}"></label>`).join('')}
+                </div>
+                <div class="stbs-set-row"><span>형광펜 진하기</span>
+                    <input type="range" class="stbs-hl-range" data-set-alpha min="${HL_ALPHA[0]}" max="${HL_ALPHA[1]}" step="1" value="${s.hlAlpha}" aria-label="형광펜 진하기"><b class="stbs-alpha-val">${s.hlAlpha}%</b>
+                </div>
+                <div class="stbs-hl-sample">${s.colors.map((c, k) => `<span style="--c:var(--stbs-c${k})">비가 그치면</span>`).join(' ')}</div>
                 <div class="stbs-set-row"><span>형광펜 크기</span>
                     <select class="text_pole stbs-select" data-set-hl>${Object.entries(HL_SIZES).map(([k, v]) => `<option value="${k}" ${document.documentElement.dataset.stbsHl === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
                 </div>
@@ -8285,9 +8669,26 @@ function buildSettingsUI() {
             refreshPanel();
         });
     });
+    const paintNameDots = () => root.querySelectorAll('.stbs-color-names i').forEach((i, k) => { i.style.background = s.colors[k]; });
+    root.querySelectorAll('[data-color-name]').forEach(inp => {
+        inp.addEventListener('input', () => {
+            const names = COLOR_NAMES.map((_, k) => ownColorName(k));
+            names[Number(inp.dataset.colorName)] = inp.value.trim().slice(0, 12);
+            s.colorNames = names;
+            saveSettings();
+        });
+        inp.addEventListener('change', () => refreshPanel());
+    });
+    root.querySelector('[data-set-alpha]').addEventListener('input', (e) => {
+        s.hlAlpha = Number(e.target.value);
+        applyColorVars();
+        root.querySelector('.stbs-alpha-val').textContent = `${s.hlAlpha}%`;
+        saveSettings();
+    });
     root.querySelectorAll('[data-color-set]').forEach(inp => {
         inp.addEventListener('input', () => {
             s.colors[Number(inp.dataset.colorSet)] = inp.value;
+            paintNameDots();
             applyColorVars();
             saveSettings();
         });
@@ -8300,6 +8701,7 @@ function buildSettingsUI() {
     root.querySelector('#stbs-color-reset').addEventListener('click', () => {
         s.colors = [...DEFAULTS.colors];
         root.querySelectorAll('[data-color-set]').forEach((inp, k) => { inp.value = s.colors[k]; });
+        paintNameDots();
         applyColorVars();
         saveSettings();
     });
@@ -8359,29 +8761,83 @@ function openCardPicker() {
     const body = openModal('명대사 카드 만들기', `
         <div class="stbs-cpick">
             <button type="button" class="stbs-btn stbs-primary stbs-cpick-blank" data-cpick="blank"><i class="fa-solid fa-pen"></i> 빈 카드에 직접 쓰기</button>
+            <button type="button" class="stbs-btn stbs-cpick-blank" data-cpick="talk" aria-pressed="false"><i class="fa-solid fa-comments"></i> <span>메시지 여러 개를 대화 카드로</span></button>
+            <div class="stbs-hint stbs-talk-only">담을 메시지를 차례로 누르세요. 처음과 끝만 고르고 「사이도 고르기」를 눌러도 돼요.</div>
             <input type="search" class="text_pole stbs-cpick-q" placeholder="메시지에서 찾기…">
-            ${hl.length ? `<div class="stbs-cx-h">칠한 문장 <span class="stbs-dim">${hl.length}</span></div>
-            <div class="stbs-cpick-list">${hl.map(n => `<button type="button" class="stbs-cpick-row" data-cpick-note="${esc(n.id)}"><span class="stbs-cpick-who"><i class="fa-solid fa-highlighter" style="color:${esc(settings().colors[n.color ?? 0] || '#ffe066')}"></i> ${esc(speaker(n.mesId))} · #${n.mesId}</span><span class="stbs-cpick-txt">${snip(noteText(n))}</span></button>`).join('')}</div>` : ''}
-            <div class="stbs-cx-h" style="white-space:nowrap">메시지 <span class="stbs-dim">전체로 · 번역도 함께</span></div>
+            ${hl.length ? `<div class="stbs-cx-h stbs-talk-hide">칠한 문장 <span class="stbs-dim">${hl.length}</span></div>
+            <div class="stbs-cpick-list stbs-talk-hide">${hl.map(n => `<button type="button" class="stbs-cpick-row" data-cpick-note="${esc(n.id)}"><span class="stbs-cpick-who"><i class="fa-solid fa-highlighter" style="color:${esc(settings().colors[n.color ?? 0] || '#ffe066')}"></i> ${esc(speaker(n.mesId))} · #${n.mesId}</span><span class="stbs-cpick-txt">${snip(noteText(n))}</span></button>`).join('')}</div>` : ''}
+            <div class="stbs-cx-h" style="white-space:nowrap">메시지 <span class="stbs-dim stbs-talk-hide">전체로 · 번역도 함께</span></div>
             <div class="stbs-cpick-list" data-cpick-msgs>${rows.map(i => `<button type="button" class="stbs-cpick-row" data-cpick-mes="${i}"><span class="stbs-cpick-who">${esc(speaker(i))} · #${i}${chat[i]?.extra?.display_text ? ' · <i class="fa-solid fa-language"></i>' : ''}</span><span class="stbs-cpick-txt">${snip(plainKeep(chat[i].mes))}</span></button>`).join('')}</div>
+            <div class="stbs-talk-bar stbs-talk-only">
+                <div class="stbs-row stbs-wrap"><b data-talk-n></b><button type="button" class="stbs-chip" data-talk-fill hidden>사이도 고르기</button><button type="button" class="stbs-chip" data-talk-opt="say" title="따옴표 안의 말만 담아요">대사만</button>${chat.some(m => m?.extra?.display_text) ? '<button type="button" class="stbs-chip active" data-talk-opt="tr" title="채팅에 보이는 번역문을 담아요">번역문으로</button>' : ''}</div>
+                <button type="button" class="stbs-btn stbs-primary" data-talk-go><i class="fa-solid fa-comments"></i> 대화 카드 만들기</button>
+            </div>
         </div>`);
+    // v1.26 several messages → one conversation card
+    const box = body.querySelector('.stbs-cpick'), picked = new Set(), opt = { say: false, tr: chat.some(m => m?.extra?.display_text) };
+    let multi = false;
+    const between = () => { const a = [...picked].sort((x, y) => x - y), out = []; for (let i = a[0] + 1; i < a[a.length - 1]; i++) if (!picked.has(i) && chat[i] && !isRealSystem(chat[i]) && plainKeep(chat[i].mes)) out.push(i); return out; };
+    const paintPick = () => {
+        box.classList.toggle('multi', multi);
+        const tb = body.querySelector('[data-cpick="talk"]');
+        tb.setAttribute('aria-pressed', String(multi)); tb.querySelector('span').textContent = multi ? '한 개만 고르기로 돌아가기' : '메시지 여러 개를 대화 카드로';
+        body.querySelectorAll('[data-cpick-mes]').forEach(b => { const on = multi && picked.has(Number(b.dataset.cpickMes)); b.classList.toggle('on', on); if (multi) b.setAttribute('aria-pressed', String(on)); else b.removeAttribute('aria-pressed'); });
+        body.querySelector('[data-talk-n]').textContent = picked.size ? `${picked.size}개 골랐어요` : '아직 안 골랐어요';
+        body.querySelector('[data-talk-fill]').hidden = picked.size < 2 || !between().length;
+        body.querySelector('[data-talk-go]').classList.toggle('disabled', !picked.size);
+    };
+    paintPick();
     const q = body.querySelector('.stbs-cpick-q');
     q?.addEventListener('input', debounce(() => {
         const v = q.value.trim().toLowerCase();
         const list = body.querySelector('[data-cpick-msgs]');
-        if (!v) { list.querySelectorAll('[data-cpick-mes]').forEach(b => { b.hidden = false; }); return; }
+        const row = (i) => `<button type="button" class="stbs-cpick-row" data-cpick-mes="${i}"><span class="stbs-cpick-who">${esc(speaker(i))} · #${i}</span><span class="stbs-cpick-txt">${snip(plainKeep(chat[i].mes))}</span></button>`;
+        if (!v) { list.innerHTML = rows.map(row).join(''); paintPick(); return; }
         // search the whole chat, not only the recent ones
         const hits = [];
         for (let i = chat.length - 1; i >= 0 && hits.length < 60; i--) { const m = chat[i]; if (m && !isRealSystem(m) && plainKeep(m.mes).toLowerCase().includes(v)) hits.push(i); }
-        list.innerHTML = hits.length ? hits.map(i => `<button type="button" class="stbs-cpick-row" data-cpick-mes="${i}"><span class="stbs-cpick-who">${esc(speaker(i))} · #${i}</span><span class="stbs-cpick-txt">${snip(plainKeep(chat[i].mes))}</span></button>`).join('') : '<div class="stbs-hint">찾는 말이 있는 메시지가 없어요.</div>';
+        list.innerHTML = hits.length ? hits.map(row).join('') : '<div class="stbs-hint">찾는 말이 있는 메시지가 없어요.</div>';
+        paintPick();
     }, 200));
     body.addEventListener('click', (e) => {
         if (e.target.closest('[data-cpick="blank"]')) { openCard({ text: '' }); return; }
         const n = e.target.closest('[data-cpick-note]');
         if (n) { const note = getNote(n.dataset.cpickNote); if (note) openCard({ note }); return; }
+        if (e.target.closest('[data-cpick="talk"]')) { multi = !multi; paintPick(); return; }
+        const op = e.target.closest('[data-talk-opt]');
+        if (op) { const k = op.dataset.talkOpt; opt[k] = !opt[k]; op.classList.toggle('active', opt[k]); return; }
+        const add = (list) => { for (const i of list) { if (picked.size >= TALK_MAX) { toastr.info(`한 장에 ${TALK_MAX}개까지 담을 수 있어요.`); break; } picked.add(i); } paintPick(); };
+        if (e.target.closest('[data-talk-fill]')) { add(between()); return; }
+        if (e.target.closest('[data-talk-go]')) { if (picked.size) openTalkCard([...picked].sort((a, b) => a - b), opt); return; }
         const m = e.target.closest('[data-cpick-mes]');
+        if (m && multi) { const i = Number(m.dataset.cpickMes); if (picked.delete(i)) paintPick(); else add([i]); return; }
         if (m) openCard({ mesId: Number(m.dataset.cpickMes) });
     });
+}
+
+const TALK_MAX = 30;
+/** v1.26 the picked messages as one conversation. say: only what is said (inside quotes); tr: the translation shown in the chat. */
+function openTalkCard(ids, { say = false, tr = false } = {}) {
+    const s = settings(), chat = ctx().chat || [], names = new Map(), list = [];
+    const others = new Set(ids.filter(i => !chat[i]?.is_user).map(speaker));
+    for (const i of ids) {
+        const m = chat[i];
+        if (!m) continue;
+        const me = !!m.is_user, who = oneParagraph(speaker(i)) || (me ? '나' : '상대');
+        const name = me && others.has(who) ? `${who}(나)` : who;
+        if (!names.has(name)) names.set(name, { name, me, ...avatarUrls(i) });
+        let text = plainKeep(tr && m.extra?.display_text ? m.extra.display_text : m.mes);
+        if (say) {
+            const said = (text.match(/“[^”]+”|"[^"\n]+"|「[^」]+」|『[^』]+』/g) || []).map(x => x.slice(1, -1).trim()).filter(Boolean);
+            if (!said.length) continue;
+            text = said.join('\n');
+        }
+        if (text) list.push({ name, text });
+    }
+    if (!list.length) { toastr.info(say ? '고른 메시지에 따옴표로 된 대사가 없어요. 「대사만」을 끄고 만들어 보세요.' : '담을 글이 없어요.'); return; }
+    s.cardLayout = 'chat'; saveSettings();
+    const used = [...names.values()].filter(n => list.some(b => b.name === n.name));
+    openCard({ text: talkText(list), mesId: ids[0], who: used.map(n => n.name).join(' · '), talk: { names: used } });
 }
 
 // ---------------------------------------------------------------- slash commands
