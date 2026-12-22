@@ -1658,11 +1658,17 @@ details.stbs-cx-fold:not([open]) { gap: 0; }
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
     }
 }
-/* v1.24.2 · a highlight running over several lines: fill the strip between the lines, so it reads as one
-   band instead of stripes. Padding on an inline box adds no room, so line breaks and line height stay the same. */
-#chat .mes .mes_text mark.stbs-hl.stbs-hl:not(.stbs-ul) {
-    padding-top: max(0px, calc((1lh - 1.2em) / 2)) !important;
-    padding-bottom: max(0px, calc((1lh - 1.2em) / 2)) !important;
+/* v1.25.2 · highlight height is a setting: "fit" (default) is the plain rule at the top of this file.
+   "full" fills the strip between the lines, so several lines read as one band instead of stripes (v1.24.2). Padding on an inline box adds no room, so line breaks and line height stay the same. */
+html[data-stbs-hl="full"] #chat .mes .mes_text mark.stbs-hl.stbs-hl:not(.stbs-ul) {
+    /* a little room, then exactly one line of colour: fonts differ in height, so padding alone overlapped */
+    padding-top: max(0px, calc((1lh - 1em) / 2)) !important;
+    padding-bottom: max(0px, calc((1lh - 1em) / 2)) !important;
+    background: linear-gradient(var(--stbs-hl-bg, transparent), var(--stbs-hl-bg, transparent)) 0 50% / 100% 1lh no-repeat !important;
+}
+/* "slim": a band about as tall as the letters themselves, whatever room the font keeps above and below */
+html[data-stbs-hl="slim"] #chat .mes .mes_text mark.stbs-hl.stbs-hl:not(.stbs-ul) {
+    background: linear-gradient(var(--stbs-hl-bg, transparent), var(--stbs-hl-bg, transparent)) 0 50% / 100% min(100%, 1.05em) no-repeat !important;
 }
 
 /* ================= v1.25.0 · 되돌리기 · 한 장 공유 · 읽는 법 · 카드 꾸밈 파일 ================= */

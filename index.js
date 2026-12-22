@@ -9,6 +9,7 @@ const DEFAULTS = Object.freeze({
     enabled: true,
     colors: ['#ffe066', '#8ce99a', '#74c0fc', '#f7a8c8'],
     showHighlights: true,
+    hlSize: 'fit',            // v1.25.2: how tall the chat highlight is (HL_SIZES)
     showMemoUnderline: true,
     showChapters: true,
     showRibbon: true,
@@ -49,7 +50,8 @@ const DEFAULTS = Object.freeze({
 const FOX_SVG = `<svg class="stbs-fox" viewBox="0 0 64 64" aria-hidden="true"><path d="M9.8 7.2 Q10 3.8 13.2 5.3 L28.2 18.5 L11.4 28.2 Z" fill="#ec8a52"/><path d="M54.2 7.2 Q54 3.8 50.8 5.3 L35.8 18.5 L52.6 28.2 Z" fill="#ec8a52"/><path d="M13.1 11.6 Q13.2 9.4 15.1 10.4 L23.2 18.6 L14.5 23.7 Z" fill="#fbd9c6"/><path d="M50.9 11.6 Q50.8 9.4 48.9 10.4 L40.8 18.6 L49.5 23.7 Z" fill="#fbd9c6"/><path d="M6.8 29.5 C8.4 13.2 55.6 13.2 57.2 29.5 C58 38.5 49.5 45.8 35 52.4 Q32 54 29 52.4 C14.5 45.8 6 38.5 6.8 29.5 Z" fill="#ec8a52"/><path d="M8 32.2 C15.2 36.5 24.6 37.3 32 49 C39.4 37.3 48.8 36.5 56 32.2 C54.4 41.4 46.2 47.8 35 52.4 Q32 54 29 52.4 C17.8 47.8 9.6 41.4 8 32.2 Z" fill="#fff7ee"/><path d="M20 32.9 Q23.3 29 26.6 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M37.400000000000006 32.9 Q40.7 29 44 32.9" stroke="#3a2a22" stroke-width="2.45" fill="none" stroke-linecap="round"/><path d="M29.8 43.6 Q32 42.300000000000004 34.2 43.6 Q33.5 45.800000000000004 32 46.2 Q30.5 45.800000000000004 29.8 43.6 Z" fill="#3a2a22"/><g transform="translate(32 55.4) scale(0.94) translate(-32 -55) rotate(-6 32 55)"><path d="M19 50.5 Q25.5 48.5 32 51 Q38.5 48.5 45 50.5 L45 60 Q38.5 58 32 60.5 Q25.5 58 19 60 Z" fill="#8fb3a6"/><path d="M20.8 51.6 Q26 50.2 31.2 52.2 L31.2 58.6 Q26 57 20.8 58.3 Z" fill="#fffdf8"/><path d="M43.2 51.6 Q38 50.2 32.8 52.2 L32.8 58.6 Q38 57 43.2 58.3 Z" fill="#fffdf8"/></g></svg>`;
 
 const APP_NAME = '책 먹는 여우';
-const VERSION = '1.25.1';
+const VERSION = '1.25.2';
+const HL_SIZES = { slim: '얇게', fit: '글자에 맞게', full: '줄 사이까지 꽉 차게' };
 const PANEL_THEMES = { auto: '자동 (SillyTavern 밝기에 맞춤)', night: '밤의 서재 (어둡게)', day: '아침 서재 (밝게)', st: 'SillyTavern 테마 색 그대로' };
 
 /** 'auto' → pick day/night from SillyTavern's body text brightness. */
@@ -416,6 +418,7 @@ function applyColorVars() {
     const s = settings();
     const root = document.documentElement;
     s.colors.forEach((c, i) => root.style.setProperty(`--stbs-c${i}`, c));
+    root.dataset.stbsHl = Object.hasOwn(HL_SIZES, s.hlSize) ? s.hlSize : 'fit';
 }
 
 // ---------------------------------------------------------------- chat data
@@ -8226,6 +8229,9 @@ function buildSettingsUI() {
                     ${s.colors.map((c, k) => `<input type="color" data-color-set="${k}" value="${esc(c)}" title="${COLOR_NAMES[k]}">`).join('')}
                     <div class="menu_button stbs-mini" id="stbs-color-reset" title="기본 색으로">↺</div>
                 </div>
+                <div class="stbs-set-row"><span>형광펜 크기</span>
+                    <select class="text_pole stbs-select" data-set-hl>${Object.entries(HL_SIZES).map(([k, v]) => `<option value="${k}" ${document.documentElement.dataset.stbsHl === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+                </div>
                 <div class="stbs-set-row"><span>1쪽 = </span><input type="number" class="text_pole stbs-num" data-set="charsPerPage" min="100" max="5000" step="50"><span>자</span></div>
                 <div class="stbs-set-note">마법봉 메뉴 → <b>책 먹는 여우</b>로 패널을 열어요. 패널 윗부분을 끌어 옮기고, 오른쪽 아래 모서리로 크기를 바꿔요. 모바일에서는 손잡이를 위아래로 끌어요.<br><code>/bookfox</code> 패널 열기 · <code>/bm</code> 마지막 메시지에 책갈피</div>
             </div>
@@ -8252,6 +8258,11 @@ function buildSettingsUI() {
             applyColorVars();
             saveSettings();
         });
+    });
+    root.querySelector('[data-set-hl]').addEventListener('change', (e) => {
+        s.hlSize = e.target.value;
+        applyColorVars();
+        saveSettings();
     });
     root.querySelector('#stbs-color-reset').addEventListener('click', () => {
         s.colors = [...DEFAULTS.colors];
